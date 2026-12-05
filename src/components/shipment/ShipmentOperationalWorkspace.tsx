@@ -4,12 +4,14 @@ import {
   ShipmentStatus, 
   ShipmentServiceMode 
 } from '../../types/shipment';
-import { CustomerInfo, QuoteData } from '../../types/logistics';
+import { CompanyProfile, CustomerInfo, QuoteData } from '../../types/logistics';
 import { 
   getShipments, 
   getShipmentSummaryStats, 
   updateShipment 
 } from '../../services/shipment/shipmentService';
+import { ShipmentDisbursementService } from '../../services/shipment/shipmentDisbursementService';
+import { ShipmentPaymentService } from '../../services/shipment/shipmentPaymentService';
 import { CreateShipmentModal } from './CreateShipmentModal';
 import { ShipmentDetailModal } from './ShipmentDetailModal';
 import { 
@@ -37,7 +39,9 @@ import {
   ShieldAlert,
   Compass,
   Box,
-  Sparkles
+  Sparkles,
+  Wallet,
+  CreditCard
 } from 'lucide-react';
 import { RouteParticleBeamMap } from './simulation/RouteParticleBeamMap';
 import { ContainerCargoSimulator } from './simulation/ContainerCargoSimulator';
@@ -46,8 +50,11 @@ interface ShipmentOperationalWorkspaceProps {
   companyId: string;
   customers?: CustomerInfo[];
   allQuotes?: QuoteData[];
+  companyProfile?: CompanyProfile;
   onOpenQuotation?: (quoteId: string) => void;
   onOpenCarrierInvoiceAudit?: (shipmentId?: string) => void;
+  onOpenDebitNote?: (quote: QuoteData) => void;
+  onOpenPaymentHub?: (quoteId: string) => void;
   currentUser?: { uid: string; displayName?: string; email?: string };
   activeLanguage?: 'vi' | 'en';
 }
@@ -69,8 +76,11 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
   companyId,
   customers = [],
   allQuotes = [],
+  companyProfile,
   onOpenQuotation,
   onOpenCarrierInvoiceAudit,
+  onOpenDebitNote,
+  onOpenPaymentHub,
   currentUser = { uid: 'user_default', displayName: 'Logistics Operator' },
   activeLanguage = 'vi',
 }) => {
@@ -79,6 +89,10 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<ShipmentStatus | 'ALL'>('ALL');
   const [selectedMode, setSelectedMode] = useState<ShipmentServiceMode | 'ALL'>('ALL');
+  const [onlyUnbilledAdvances, setOnlyUnbilledAdvances] = useState(false);
+  const [onlyOutstandingPayments, setOnlyOutstandingPayments] = useState(false);
+  const [disbursementVersion, setDisbursementVersion] = useState(0);
+  const [paymentVersion, setPaymentVersion] = useState(0);
   const [viewMode, setViewMode] = useState<'list' | 'kanban' | 'simulation'>('list');
   const [simShipmentId, setSimShipmentId] = useState<string | null>(null);
   const [simViewTab, setSimViewTab] = useState<'route' | 'cargo'>('route');
@@ -86,6 +100,8 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<ShipmentRecord | null>(null);
+  const [detailInitialTab, setDetailInitialTab] = useState<'overview' | 'financial'>('overview');
+  const [detailInitialFinancialSection, setDetailInitialFinancialSection] = useState<'payments' | 'disbursements'>('payments');
 
   // Stats
   const [stats, setStats] = useState({
@@ -121,9 +137,90 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
     fetchShipmentData();
   }, [companyId, selectedStatus, selectedMode]);
 
+  useEffect(() => {
+    const bumpDisb = () => setDisbursementVersion(v => v + 1);
+    const bumpPay = () => setPaymentVersion(v => v + 1);
+    const bumpBoth = () => {
+      setDisbursementVersion(v => v + 1);
+      setPaymentVersion(v => v + 1);
+    };
+    const unsubDisbFirestore = ShipmentDisbursementService.subscribeToDisbursementsSync(() => bumpDisb());
+    const unsubPayFirestore = ShipmentPaymentService.subscribeToPaymentsSync(() => bumpPay());
+    window.addEventListener('shipment-disbursements-updated', bumpDisb);
+    window.addEventListener('shipment-payments-updated', bumpPay);
+    window.addEventListener('cloud-vault-module-updated', bumpBoth);
+    return () => {
+      unsubDisbFirestore();
+      unsubPayFirestore();
+      window.removeEventListener('shipment-disbursements-updated', bumpDisb);
+      window.removeEventListener('shipment-payments-updated', bumpPay);
+      window.removeEventListener('cloud-vault-module-updated', bumpBoth);
+    };
+  }, [companyId]);
+
+  const disbursementMap = useMemo(() => {
+    return ShipmentDisbursementService.getDisbursementMapByShipment(shipments);
+  }, [shipments, disbursementVersion]);
+
+  const paymentMap = useMemo(() => {
+    return ShipmentPaymentService.getPaymentMapByShipment(shipments, allQuotes);
+  }, [shipments, allQuotes, paymentVersion, disbursementVersion]);
+
+  const workspaceDisbursementTotals = useMemo(() => {
+    const all = ShipmentDisbursementService.getAllDisbursements(companyId);
+    const summary = ShipmentDisbursementService.computeDisbursementSummary(all);
+    let shipmentsWithUnbilledCount = 0;
+    let attentionShipmentsCount = 0;
+    disbursementMap.forEach((m) => {
+      if (m.unbilledCount > 0) shipmentsWithUnbilledCount++;
+      if (m.needsAttentionAlert) attentionShipmentsCount++;
+    });
+    return { summary, shipmentsWithUnbilledCount, attentionShipmentsCount };
+  }, [disbursementMap, disbursementVersion, companyId]);
+
+  const workspacePaymentTotals = useMemo(() => {
+    let totalReceivableVnd = 0;
+    let totalPaidVnd = 0;
+    let outstandingVnd = 0;
+    let pendingVerifyCount = 0;
+    let shipmentsWithBalanceCount = 0;
+    let alertCount = 0;
+    let totalReceiptsCount = 0;
+
+    paymentMap.forEach((m) => {
+      totalReceivableVnd += m.totalReceivableVnd;
+      totalPaidVnd += m.totalPaidVnd;
+      outstandingVnd += m.outstandingBalanceVnd;
+      pendingVerifyCount += m.pendingVerifyCount;
+      totalReceiptsCount += m.totalPaymentsCount;
+      if (m.outstandingBalanceVnd > 1000) shipmentsWithBalanceCount++;
+      if (m.needsPaymentAlert) alertCount++;
+    });
+
+    return {
+      totalReceivableVnd,
+      totalPaidVnd,
+      outstandingVnd,
+      pendingVerifyCount,
+      shipmentsWithBalanceCount,
+      alertCount,
+      totalReceiptsCount,
+    };
+  }, [paymentMap, paymentVersion, disbursementVersion]);
+
+  const openShipmentModal = (
+    s: ShipmentRecord,
+    tab: 'overview' | 'financial' = 'overview',
+    financialSection: 'payments' | 'disbursements' = 'payments'
+  ) => {
+    setDetailInitialTab(tab);
+    setDetailInitialFinancialSection(financialSection);
+    setSelectedShipment(s);
+  };
+
   const handleCreated = (newShipment: ShipmentRecord) => {
     setShipments(prev => [newShipment, ...prev]);
-    setSelectedShipment(newShipment);
+    openShipmentModal(newShipment, 'overview');
     fetchShipmentData();
   };
 
@@ -137,6 +234,14 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
     return shipments.filter(s => {
       if (selectedStatus !== 'ALL' && s.status !== selectedStatus) return false;
       if (selectedMode !== 'ALL' && s.serviceMode !== selectedMode) return false;
+      if (onlyUnbilledAdvances) {
+        const m = disbursementMap.get(s.id);
+        if (!m || m.unbilledCount === 0) return false;
+      }
+      if (onlyOutstandingPayments) {
+        const pm = paymentMap.get(s.id);
+        if (!pm || pm.outstandingBalanceVnd <= 1000) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchNumber = s.shipmentNumber.toLowerCase().includes(q);
@@ -151,7 +256,7 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
       }
       return true;
     });
-  }, [shipments, selectedStatus, selectedMode, searchQuery]);
+  }, [shipments, selectedStatus, selectedMode, onlyUnbilledAdvances, onlyOutstandingPayments, disbursementMap, paymentMap, searchQuery]);
 
   const activeSimShipment = useMemo(() => {
     if (simShipmentId) {
@@ -274,6 +379,101 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
         </div>
       </div>
 
+      {/* Company-wide Financial Control Strips: Customer Payments & Disbursements */}
+      {(shipments.length > 0 || workspaceDisbursementTotals.summary.totalCount > 0) && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          {/* Strip 1: Customer Collections & Receivables */}
+          <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            workspacePaymentTotals.alertCount > 0
+              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/70'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+          }`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+                <CreditCard className="w-4.5 h-4.5" />
+              </div>
+              <div className="text-xs min-w-0">
+                <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                  <span>{activeLanguage === 'vi' ? 'Thu Tiền Khách Hàng (Toàn Bộ Lô)' : 'Customer Collections'}</span>
+                  {workspacePaymentTotals.alertCount > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/70 text-amber-800 dark:text-amber-200 text-[11px] font-semibold">
+                      {workspacePaymentTotals.alertCount} lô cần kiểm tra thanh toán
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5 flex flex-wrap gap-x-3">
+                  <span>Phải thu: <strong className="text-slate-800 dark:text-slate-200">{workspacePaymentTotals.totalReceivableVnd.toLocaleString()} đ</strong></span>
+                  <span className="text-emerald-700 dark:text-emerald-400">Đã thu: <strong>{workspacePaymentTotals.totalPaidVnd.toLocaleString()} đ</strong></span>
+                  <span className="text-amber-700 dark:text-amber-300">Còn nợ: <strong>{workspacePaymentTotals.outstandingVnd.toLocaleString()} đ</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setOnlyOutstandingPayments(v => !v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer shrink-0 ${
+                onlyOutstandingPayments
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+              }`}
+            >
+              {onlyOutstandingPayments
+                ? `Đang lọc khách còn nợ (${workspacePaymentTotals.shipmentsWithBalanceCount})`
+                : `Khách còn nợ tiền (${workspacePaymentTotals.shipmentsWithBalanceCount})`}
+            </button>
+          </div>
+
+          {/* Strip 2: Customer Advances / Disbursements */}
+          {workspaceDisbursementTotals.summary.totalCount > 0 && (
+            <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              workspaceDisbursementTotals.attentionShipmentsCount > 0
+                ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+            }`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                  workspaceDisbursementTotals.attentionShipmentsCount > 0
+                    ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                    : 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400'
+                }`}>
+                  <Wallet className="w-4.5 h-4.5" />
+                </div>
+                <div className="text-xs min-w-0">
+                  <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                    <span>{activeLanguage === 'vi' ? 'Chi Phí Ứng Trước (Chi Hộ)' : 'Advance Disbursements'}</span>
+                    {workspaceDisbursementTotals.attentionShipmentsCount > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/70 text-amber-800 dark:text-amber-200 text-[11px] font-semibold">
+                        {workspaceDisbursementTotals.attentionShipmentsCount} lô cần xuất D/N
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5 flex flex-wrap gap-x-3">
+                    <span>Đã ứng: <strong className="text-slate-800 dark:text-slate-200">{workspaceDisbursementTotals.summary.totalDisbursedVnd.toLocaleString()} đ</strong></span>
+                    <span className="text-amber-700 dark:text-amber-300">Chưa D/N: <strong>{workspaceDisbursementTotals.summary.unbilledVnd.toLocaleString()} đ</strong></span>
+                    <span className="text-emerald-700 dark:text-emerald-400">Thu hồi: <strong>{workspaceDisbursementTotals.summary.recoveredVnd.toLocaleString()} đ</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOnlyUnbilledAdvances(v => !v)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer shrink-0 ${
+                  onlyUnbilledAdvances
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                }`}
+              >
+                {onlyUnbilledAdvances
+                  ? `Đang lọc chi hộ (${workspaceDisbursementTotals.shipmentsWithUnbilledCount})`
+                  : `Chưa xuất D/N (${workspaceDisbursementTotals.shipmentsWithUnbilledCount})`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Filter & View Toolbar */}
       <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-1 flex-wrap sm:flex-nowrap">
@@ -394,6 +594,8 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                 <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Hãng Vận Tải' : 'Carrier / Vessel'}</th>
                 <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Lịch Trình (ETD/ETA)' : 'Schedule'}</th>
                 <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Containers / Kiện' : 'Cargo / Cont'}</th>
+                <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Khách Thanh Toán' : 'Payments'}</th>
+                <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Chi Hộ / Ứng Trước' : 'Disbursements'}</th>
                 <th className="px-4 py-3">{activeLanguage === 'vi' ? 'Trạng Thái' : 'Status'}</th>
                 <th className="px-4 py-3 text-right">{activeLanguage === 'vi' ? 'Chi Tiết' : 'Action'}</th>
               </tr>
@@ -401,10 +603,12 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredShipments.map((s) => {
                 const statusMeta = STATUS_MAP[s.status] || STATUS_MAP.DRAFT;
+                const disb = disbursementMap.get(s.id);
+                const pay = paymentMap.get(s.id);
                 return (
                   <tr 
                     key={s.id} 
-                    onClick={() => setSelectedShipment(s)}
+                    onClick={() => openShipmentModal(s, 'overview')}
                     className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
                   >
                     <td className="px-4 py-3">
@@ -464,6 +668,76 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                       )}
                     </td>
                     <td className="px-4 py-3">
+                      {pay && (pay.totalPaymentsCount > 0 || pay.totalReceivableVnd > 0) ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openShipmentModal(s, 'financial', 'payments');
+                          }}
+                          className={`text-left px-2 py-1 rounded-lg border text-[11px] font-mono tabular-nums cursor-pointer transition ${
+                            pay.releaseGateStatus === 'READY_TO_RELEASE'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                              : pay.releaseGateStatus === 'PARTIAL_HOLD'
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {pay.releaseGateStatus === 'READY_TO_RELEASE'
+                            ? `Thu đủ ${pay.totalPaidVnd.toLocaleString()}đ`
+                            : pay.totalPaidVnd > 0
+                            ? `Đã thu ${pay.collectionRatePercent}% (Nợ ${pay.outstandingBalanceVnd.toLocaleString()}đ)`
+                            : `Chưa thu (Nợ ${pay.outstandingBalanceVnd.toLocaleString()}đ)`}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openShipmentModal(s, 'financial', 'payments');
+                          }}
+                          className="text-[11px] text-slate-400 hover:text-emerald-600 cursor-pointer"
+                        >
+                          + Ghi thu tiền
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {disb && disb.totalCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openShipmentModal(s, 'financial', 'disbursements');
+                          }}
+                          className={`text-left px-2 py-1 rounded-lg border text-[11px] font-mono tabular-nums cursor-pointer transition ${
+                            disb.unbilledCount > 0
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                              : disb.billedPendingCount > 0
+                              ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {disb.unbilledCount > 0
+                            ? `${disb.unbilledCount} chưa D/N (${disb.unbilledVnd.toLocaleString()}đ)`
+                            : disb.billedPendingCount > 0
+                            ? `Chờ thu ${disb.pendingPaymentVnd.toLocaleString()}đ`
+                            : `Thu đủ ${disb.recoveredVnd.toLocaleString()}đ`}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openShipmentModal(s, 'financial', 'disbursements');
+                          }}
+                          className="text-[11px] text-slate-400 hover:text-blue-600 cursor-pointer"
+                        >
+                          + Ghi chi hộ
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
                       <span className={`px-2.5 py-1 rounded-full text-2xs font-semibold ${statusMeta.color}`}>
                         {activeLanguage === 'vi' ? statusMeta.vi : statusMeta.en}
                       </span>
@@ -473,7 +747,7 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedShipment(s);
+                          openShipmentModal(s, 'overview');
                         }}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 dark:hover:text-blue-400 transition-colors"
                       >
@@ -534,10 +808,12 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                 <div className="space-y-3 flex-1 overflow-y-auto">
                   {items.map(s => {
                     const statusMeta = STATUS_MAP[s.status] || STATUS_MAP.DRAFT;
+                    const disb = disbursementMap.get(s.id);
+                    const pay = paymentMap.get(s.id);
                     return (
                       <div
                         key={s.id}
-                        onClick={() => setSelectedShipment(s)}
+                        onClick={() => openShipmentModal(s, 'overview')}
                         className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs hover:border-blue-400 dark:hover:border-blue-600 cursor-pointer transition-all space-y-2"
                       >
                         <div className="flex items-center justify-between">
@@ -557,6 +833,50 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                           {getModeIcon(s.serviceMode)}
                           <span>{s.origin} → {s.destination}</span>
                         </div>
+
+                        {pay && (pay.totalPaymentsCount > 0 || pay.totalReceivableVnd > 0) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openShipmentModal(s, 'financial', 'payments');
+                            }}
+                            className={`w-full text-left px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums cursor-pointer ${
+                              pay.releaseGateStatus === 'READY_TO_RELEASE'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                : pay.releaseGateStatus === 'PARTIAL_HOLD'
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {pay.releaseGateStatus === 'READY_TO_RELEASE'
+                              ? `Thu tiền: Đủ (${pay.totalPaidVnd.toLocaleString()}đ)`
+                              : `Thu ${pay.collectionRatePercent}% • Nợ ${pay.outstandingBalanceVnd.toLocaleString()}đ`}
+                          </button>
+                        )}
+
+                        {disb && disb.totalCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openShipmentModal(s, 'financial', 'disbursements');
+                            }}
+                            className={`w-full text-left px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums cursor-pointer ${
+                              disb.unbilledCount > 0
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                                : disb.billedPendingCount > 0
+                                ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                                : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {disb.unbilledCount > 0
+                              ? `Chi hộ: ${disb.unbilledCount} chưa D/N (${disb.unbilledVnd.toLocaleString()}đ)`
+                              : disb.billedPendingCount > 0
+                              ? `Chi hộ chờ thu: ${disb.pendingPaymentVnd.toLocaleString()}đ`
+                              : `Chi hộ thu đủ: ${disb.recoveredVnd.toLocaleString()}đ`}
+                          </button>
+                        )}
 
                         <div className="flex items-center justify-between pt-1 text-2xs text-slate-400 border-t border-slate-100 dark:border-slate-800">
                           <span>{s.containers?.length || 1} {s.serviceMode === 'SEA_FCL' ? 'Cont' : 'Pkg'}</span>
@@ -712,6 +1032,12 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
           onUpdated={handleUpdated}
           onOpenQuotation={onOpenQuotation}
           onOpenCarrierInvoiceAudit={onOpenCarrierInvoiceAudit}
+          onOpenDebitNote={onOpenDebitNote}
+          onOpenPaymentHub={onOpenPaymentHub}
+          quotes={allQuotes}
+          companyProfile={companyProfile}
+          initialTab={detailInitialTab}
+          initialFinancialSection={detailInitialFinancialSection}
           currentUser={currentUser}
           activeLanguage={activeLanguage}
         />

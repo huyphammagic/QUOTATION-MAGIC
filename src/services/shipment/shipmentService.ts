@@ -685,3 +685,20 @@ export async function getShipmentSummaryStats(companyId: string): Promise<{
     delivered,
   };
 }
+
+export function findCachedShipmentsByQuote(
+  quotationId?: string,
+  quotationNumber?: string
+): ShipmentRecord[] {
+  if (!quotationId && !quotationNumber) return [];
+  const results: ShipmentRecord[] = [];
+  shipmentMemoryCache.forEach((s) => {
+    if (
+      (quotationId && s.quotationId === quotationId) ||
+      (quotationNumber && s.quotationNumber === quotationNumber)
+    ) {
+      results.push(s);
+    }
+  });
+  return results;
+}

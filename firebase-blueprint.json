@@ -195,6 +195,68 @@
         "source": { "type": "string" }
       }
     },
+    "ShipmentDisbursement": {
+      "collection": "shipmentDisbursements",
+      "fields": {
+        "id": { "type": "string" },
+        "schemaVersion": { "type": "number" },
+        "companyId": { "type": "string" },
+        "shipmentId": { "type": "string" },
+        "shipmentNumber": { "type": "string" },
+        "quotationId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "code": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "vatRate": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "totalVndEquivalent": { "type": "number" },
+        "totalUsdEquivalent": { "type": "number" },
+        "disbursementDate": { "type": "string" },
+        "advancedBy": { "type": "string" },
+        "payeeName": { "type": "string" },
+        "receiptRef": { "type": "string" },
+        "isReimbursable": { "type": "boolean" },
+        "status": { "type": "string" },
+        "debitNoteId": { "type": "string" },
+        "debitNoteNumber": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      }
+    },
+    "ShipmentPayment": {
+      "collection": "shipmentPayments",
+      "fields": {
+        "id": { "type": "string" },
+        "schemaVersion": { "type": "number" },
+        "companyId": { "type": "string" },
+        "shipmentId": { "type": "string" },
+        "shipmentNumber": { "type": "string" },
+        "quotationId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "title": { "type": "string" },
+        "purpose": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "status": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "exchangeRate": { "type": "number" },
+        "amountVndEquivalent": { "type": "number" },
+        "amountUsdEquivalent": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "bankAccountName": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "receivedBy": { "type": "string" },
+        "debitNoteId": { "type": "string" },
+        "debitNoteNumber": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      }
+    },
     "Deadline": {
       "collection": "deadlines",
       "fields": {

@@ -29,6 +29,8 @@ export interface DebitNoteItem {
   amountVndConverted?: number;   // Quy đổi VND tương đương
   notes?: string;
   isCustomCharge?: boolean;      // Phí phát sinh thực tế thêm ngoài báo giá gốc
+  disbursementId?: string;       // Liên kết 1-1 với khoản chi hộ trên Lô hàng (tránh đẩy trùng)
+  receiptRef?: string;           // Số biên lai / chứng từ chi hộ gốc
 }
 
 export interface DebitNoteShipmentDetails {
@@ -63,6 +65,8 @@ export interface DebitNoteRecord {
   debitNoteNumber: string;       // Mã Debit Note (e.g. DN-2026-LOG-0701-01)
   quotationId: string;           // ID báo giá gốc
   quotationNumber: string;       // Mã báo giá gốc (e.g. LOG-2026-0701)
+  shipmentId?: string;           // ID lô hàng liên kết (nếu tạo/đẩy từ Shipment)
+  shipmentNumber?: string;       // Mã lô hàng liên kết (e.g. SHP-2026-000012)
   version: number;               // Lần phát hành (1, 2, 3...)
   issueDate: string;             // Ngày phát hành (YYYY-MM-DD)
   dueDate: string;               // Hạn thanh toán (YYYY-MM-DD)

@@ -3,6 +3,7 @@ import { QuoteData, LineItem, SurchargeItem, TransportMode, ChargeBasis, FeeCate
 import { SmartSurchargeEngine } from '../../services/surcharge/smartSurchargeEngine';
 import { SmartSurchargeSuggestion, SmartSurchargeAnalysis } from '../../types/smartSurcharge';
 import { formatUSD, formatVND } from '../../utils/formatters';
+import { SmartSurchargeGuideOverlay } from './SmartSurchargeGuideOverlay';
 import { 
   Sparkles, 
   Plus, 
@@ -902,6 +903,7 @@ export const SmartSurchargeRecommendationBanner: React.FC<SmartSurchargeRecommen
   const [highlightedSearchIndex, setHighlightedSearchIndex] = useState<number>(-1);
   const [recentlyAddedToast, setRecentlyAddedToast] = useState<string | null>(null);
   const [showLogisticsTip, setShowLogisticsTip] = useState(true);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -1559,6 +1561,16 @@ export const SmartSurchargeRecommendationBanner: React.FC<SmartSurchargeRecommen
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Áp Dụng Tất Cả ({activeSuggestions.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsGuideOpen(true)}
+            className="press-physics-subtle inline-flex items-center gap-1.5 bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+            title="Xem hướng dẫn sử dụng & lý do gợi ý phụ phí cho tuyến hiện tại"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-blue-600" />
+            <span>Hướng dẫn</span>
           </button>
 
           <button
@@ -2846,6 +2858,18 @@ export const SmartSurchargeRecommendationBanner: React.FC<SmartSurchargeRecommen
         </div>
       )}
 
+      <SmartSurchargeGuideOverlay
+        isOpen={isGuideOpen}
+        onClose={() => setIsGuideOpen(false)}
+        quote={quote}
+        analysis={analysis}
+        onApplyMandatoryOnly={() => {
+          const mandatoryUnapplied = activeSuggestions.filter(s => s.confidence === 'MANDATORY');
+          if (mandatoryUnapplied.length > 0) {
+            onApplyAllSuggestions(mandatoryUnapplied);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -18,6 +18,8 @@ export type VaultModuleKey =
   | 'soa_records'
   | 'payments'
   | 'carrier_audits'
+  | 'shipment_disbursements'
+  | 'shipment_payments'
   | 'parsed_documents'
   | 'customer_dna'
   | 'competitor_intel'
@@ -36,6 +38,7 @@ export interface VaultUiPreferencesData {
   sidebarMinimalMode?: boolean;
   workbenchLayout?: 'SPLIT' | 'STACKED';
   salesHudCollapsed?: boolean;
+  smartSurchargeGuideDismissed?: boolean;
   activeCompanyId?: string;
   updatedAt?: string;
 }
@@ -52,6 +55,8 @@ export const VAULT_MODULE_CATALOG: VaultModuleDescriptor[] = [
   { key: 'soa_records', labelVi: 'Đối Soát Công Nợ (SOA)', category: 'FINANCE', isArray: true },
   { key: 'payments', labelVi: 'Theo Dõi Thanh Toán & Công Nợ', category: 'FINANCE', isArray: true },
   { key: 'carrier_audits', labelVi: 'Đối Soát Hóa Đơn Hãng Tàu', category: 'FINANCE', isArray: true },
+  { key: 'shipment_disbursements', labelVi: 'Chi Phí Ứng Trước Lô Hàng (Chi Hộ)', category: 'FINANCE', isArray: true },
+  { key: 'shipment_payments', labelVi: 'Thanh Toán Của Khách Hàng Theo Lô Hàng', category: 'FINANCE', isArray: true },
   { key: 'parsed_documents', labelVi: 'Chứng Từ AI Document Parser', category: 'OPERATIONS', isArray: true },
   { key: 'customer_dna', labelVi: 'Customer DNA & Power Map', category: 'OPERATIONS', isArray: true },
   { key: 'competitor_intel', labelVi: 'Hồ Sơ Đối Thủ Cạnh Tranh', category: 'PRICING', isArray: true },
@@ -218,6 +223,8 @@ function shouldFilterSyntheticForModule(key: VaultModuleKey): boolean {
     key === 'soa_records' ||
     key === 'payments' ||
     key === 'carrier_audits' ||
+    key === 'shipment_disbursements' ||
+    key === 'shipment_payments' ||
     key === 'parsed_documents' ||
     key === 'customer_dna' ||
     key === 'multi_options'

@@ -164,6 +164,22 @@ export const PRESEEDED_PAYMENT_RECORDS: QuotationPaymentRecord[] = [
   }
 ];
 
+type QuotationPaymentTrancheHook = (event: {
+  action: 'ADDED' | 'DELETED';
+  record: QuotationPaymentRecord;
+  receiptId: string;
+  receipt?: PaymentTrancheReceipt;
+}) => void;
+
+const quotationPaymentHooks = new Set<QuotationPaymentTrancheHook>();
+
+export function registerQuotationPaymentHook(hook: QuotationPaymentTrancheHook): () => void {
+  quotationPaymentHooks.add(hook);
+  return () => {
+    quotationPaymentHooks.delete(hook);
+  };
+}
+
 export class QuotationPaymentService {
   /**
    * Lấy danh sách toàn bộ hồ sơ thanh toán công nợ báo giá
@@ -291,7 +307,15 @@ export class QuotationPaymentService {
       updatedAt: new Date().toISOString()
     };
 
-    return this.savePaymentRecord(updatedRecord);
+    const saved = this.savePaymentRecord(updatedRecord);
+    quotationPaymentHooks.forEach(hook => {
+      try {
+        hook({ action: 'ADDED', record: saved, receiptId: newReceipt.id, receipt: newReceipt });
+      } catch (err) {
+        console.warn('[QuotationPaymentService] Hook notice:', err);
+      }
+    });
+    return saved;
   }
 
   /**
@@ -334,7 +358,15 @@ export class QuotationPaymentService {
       updatedAt: new Date().toISOString()
     };
 
-    return this.savePaymentRecord(updatedRecord);
+    const saved = this.savePaymentRecord(updatedRecord);
+    quotationPaymentHooks.forEach(hook => {
+      try {
+        hook({ action: 'DELETED', record: saved, receiptId });
+      } catch (err) {
+        console.warn('[QuotationPaymentService] Hook notice:', err);
+      }
+    });
+    return saved;
   }
 
   /**

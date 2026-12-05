@@ -4,6 +4,7 @@ import { SoaRecord, SoaEntry, SoaAgingSummary, SoaAgingBracket, SoaEntryStatus }
 import { DebitNoteService, DEFAULT_DEBIT_NOTE_BANKS, generateVietQrUrl } from '../debitNote/debitNoteService';
 import { numberToVietnameseWords, numberToEnglishWords } from '../../utils/numberToWords';
 import { getModuleData, setModuleData } from '../firebase/cloudStorageVaultService';
+import '../shipment/shipmentDisbursementService';
 
 /**
  * Calculates overdue days and aging bracket for a given due date

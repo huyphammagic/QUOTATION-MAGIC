@@ -35,6 +35,7 @@ export interface PaymentTrancheReceipt {
   recordedBy: string;            // Người ghi nhận kế toán / sales
   notes?: string;
   attachmentName?: string;       // File ảnh chụp UNC hoặc chứng từ chuyển khoản
+  shipmentPaymentId?: string;    // Liên kết 1-1 với ShipmentPaymentRecord
   createdAt: string;
 }
 

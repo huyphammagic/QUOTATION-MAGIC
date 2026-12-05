@@ -4337,6 +4337,7 @@ export default function App() {
                 companyId={activeCompanyId || activeCompanyRecord?.companyId || company.companyId || 'company_profile'}
                 customers={customers}
                 allQuotes={savedQuotes}
+                companyProfile={company}
                 onOpenQuotation={(quoteId) => {
                   const target = savedQuotes.find(q => q.id === quoteId);
                   if (target) {
@@ -4348,6 +4349,8 @@ export default function App() {
                   setCarrierInvoiceAuditInitialShipmentId(shipmentId);
                   setIsCarrierInvoiceAuditOpen(true);
                 }}
+                onOpenDebitNote={(targetQ) => handleOpenDebitNoteForQuote(targetQ)}
+                onOpenPaymentHub={(qId) => handleOpenPaymentHub(qId)}
                 currentUser={{
                   uid: 'user_operator',
                   displayName: company.salesRepName || 'Logistics Operator',

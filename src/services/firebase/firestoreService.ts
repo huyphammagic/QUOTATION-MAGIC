@@ -1209,6 +1209,7 @@ export interface UserUiPreferences {
   sidebarMinimalMode?: boolean;
   workbenchLayout?: 'SPLIT' | 'STACKED';
   salesHudCollapsed?: boolean;
+  smartSurchargeGuideDismissed?: boolean;
   activeCompanyId?: string;
   _updatedAt?: any;
 }

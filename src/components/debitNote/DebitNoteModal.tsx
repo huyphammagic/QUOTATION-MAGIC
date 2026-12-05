@@ -28,7 +28,8 @@ import {
   Clock,
   ArrowRight,
   ShieldCheck,
-  Percent
+  Percent,
+  Wallet
 } from 'lucide-react';
 import { QuoteData } from '../../types/logistics';
 import { 
@@ -45,6 +46,7 @@ import {
   generateVietQrUrl,
   DEFAULT_DEBIT_NOTE_BANKS 
 } from '../../services/debitNote/debitNoteService';
+import { ShipmentDisbursementService } from '../../services/shipment/shipmentDisbursementService';
 import { exportDebitNotePdf } from '../../utils/exportDebitNotePdf';
 import { exportDebitNoteExcel } from '../../utils/exportDebitNoteExcel';
 import { formatUSD, formatVND, formatNumberVND } from '../../utils/formatters';
@@ -174,17 +176,65 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
     }
   };
 
+  const [disbursementRefreshTick, setDisbursementRefreshTick] = useState(0);
+
+  // Unbilled customer advances / disbursements matching this Debit Note's shipment or quote
+  const unbilledDisbursements = useMemo(() => {
+    if (!isOpen || !quote) return [];
+    const existingDisbIds = new Set(
+      (debitNote?.items || []).map(it => it.disbursementId).filter(Boolean)
+    );
+    return ShipmentDisbursementService.getUnbilledDisbursementsForContext({
+      shipmentId: debitNote?.shipmentId,
+      quotationId: debitNote?.quotationId || quote.id,
+      quotationNumber: debitNote?.quotationNumber || quote.quoteNumber,
+    }).filter(d => !existingDisbIds.has(d.id));
+  }, [isOpen, quote?.id, quote?.quoteNumber, debitNote?.shipmentId, debitNote?.quotationId, debitNote?.items, disbursementRefreshTick]);
+
   // Save changes
   const handleSave = () => {
     if (!debitNote) return;
     setIsSaving(true);
     const recalculated = recalculateDebitNote(debitNote);
     const saved = DebitNoteService.saveDebitNote(recalculated);
+    const linkedDisbIds = (saved.items || [])
+      .map(it => it.disbursementId)
+      .filter(Boolean) as string[];
+    if (linkedDisbIds.length > 0) {
+      ShipmentDisbursementService.markDisbursementsAsBilledToDebitNote(
+        linkedDisbIds,
+        saved,
+        saved.preparedBy || 'Kế toán'
+      );
+      setDisbursementRefreshTick(t => t + 1);
+    }
     setDebitNote(saved);
     setAllNotesForQuote(prev => prev.map(item => item.id === saved.id ? saved : item));
     setTimeout(() => {
       setIsSaving(false);
     }, 400);
+  };
+
+  // Pull unbilled disbursements directly into this Debit Note
+  const handlePullUnbilledDisbursements = () => {
+    if (!debitNote || unbilledDisbursements.length === 0) return;
+    const newItems = unbilledDisbursements.map(d => ShipmentDisbursementService.toDebitNoteItem(d));
+    const firstShipment = unbilledDisbursements[0];
+    const updatedDn = recalculateDebitNote({
+      ...debitNote,
+      shipmentId: debitNote.shipmentId || firstShipment.shipmentId,
+      shipmentNumber: debitNote.shipmentNumber || firstShipment.shipmentNumber,
+      items: [...debitNote.items, ...newItems],
+    });
+    const saved = DebitNoteService.saveDebitNote(updatedDn);
+    ShipmentDisbursementService.markDisbursementsAsBilledToDebitNote(
+      unbilledDisbursements.map(d => d.id),
+      saved,
+      saved.preparedBy || 'Kế toán'
+    );
+    setDebitNote(saved);
+    setAllNotesForQuote(prev => prev.map(item => item.id === saved.id ? saved : item));
+    setDisbursementRefreshTick(t => t + 1);
   };
 
   // Update item field
@@ -834,6 +884,33 @@ ${debitNote.company.name}`;
                     </button>
                   </div>
                 </div>
+
+                {/* Banner: Pull Unbilled Customer Advances from Shipment */}
+                {unbilledDisbursements.length > 0 && (
+                  <div className="mb-3 p-3 rounded-xl border border-teal-200 bg-teal-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                        <Wallet className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-teal-900">
+                          Phát hiện {unbilledDisbursements.length} khoản chi phí ứng trước cho khách chưa lên Debit Note
+                        </div>
+                        <div className="text-[11px] text-teal-700 font-mono tabular-nums">
+                          Tổng giá trị: {unbilledDisbursements.reduce((acc, d) => acc + (d.totalVndEquivalent || 0), 0).toLocaleString()} VND
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePullUnbilledDisbursements}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Kéo {unbilledDisbursements.length} Khoản Vào D/N</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Table */}
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">

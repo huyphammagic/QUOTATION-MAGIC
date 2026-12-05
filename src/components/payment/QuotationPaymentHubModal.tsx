@@ -35,6 +35,7 @@ import {
   PaymentMethod
 } from '../../types/quotationPayment';
 import { QuotationPaymentService } from '../../services/payment/quotationPaymentService';
+import '../../services/shipment/shipmentPaymentService';
 import { PaymentStatusBadge } from './PaymentStatusBadge';
 import { QuoteData } from '../../types/logistics';
 

@@ -246,6 +246,20 @@ export function createDebitNoteFromQuote(
   return recalculateDebitNote(draft);
 }
 
+type DebitNoteSavedHook = (debitNote: DebitNoteRecord) => void;
+const debitNoteSavedHooks = new Set<DebitNoteSavedHook>();
+
+/**
+ * Registers a synchronous listener invoked whenever a Debit Note is saved or changes status.
+ * Used by ShipmentDisbursementService to auto-mark advances as RECOVERED when D/N becomes PAID.
+ */
+export function registerDebitNoteSavedHook(hook: DebitNoteSavedHook): () => void {
+  debitNoteSavedHooks.add(hook);
+  return () => {
+    debitNoteSavedHooks.delete(hook);
+  };
+}
+
 /**
  * Service to manage Debit Notes in Firebase Storage Cloud Vault (0ms RAM cache + Cloud Sync)
  */
@@ -262,6 +276,14 @@ export const DebitNoteService = {
   getDebitNotesForQuote(quoteId: string): DebitNoteRecord[] {
     const list = this.getAllDebitNotes();
     return list.filter(dn => dn.quotationId === quoteId || dn.quotationNumber === quoteId);
+  },
+
+  getDebitNotesForShipment(shipmentId: string, quotationId?: string): DebitNoteRecord[] {
+    const list = this.getAllDebitNotes();
+    return list.filter(dn =>
+      (shipmentId && dn.shipmentId === shipmentId) ||
+      (quotationId && (dn.quotationId === quotationId || dn.quotationNumber === quotationId))
+    );
   },
 
   getDebitNoteById(id: string): DebitNoteRecord | null {
@@ -283,6 +305,14 @@ export const DebitNoteService = {
     } catch (e) {
       console.error('Failed to save debit note to cloud vault:', e);
     }
+    // Notify subscribers (e.g. Shipment Disbursements auto-recovery sync) non-blockingly
+    debitNoteSavedHooks.forEach((hook) => {
+      try {
+        hook(recalculated);
+      } catch (err) {
+        console.warn('[DebitNoteService] Hook notification warning:', err);
+      }
+    });
     return recalculated;
   },
 

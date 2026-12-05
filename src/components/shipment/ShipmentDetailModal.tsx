@@ -45,10 +45,19 @@ import {
   Activity,
   Compass,
   Box,
-  Sparkles
+  Sparkles,
+  Wallet,
+  CreditCard,
+  ShieldCheck
 } from 'lucide-react';
 import { RouteParticleBeamMap } from './simulation/RouteParticleBeamMap';
 import { ContainerCargoSimulator } from './simulation/ContainerCargoSimulator';
+import { ShipmentDisbursementsPanel } from './ShipmentDisbursementsPanel';
+import { ShipmentPaymentsPanel } from './ShipmentPaymentsPanel';
+import { ShipmentDisbursementService } from '../../services/shipment/shipmentDisbursementService';
+import { ShipmentPaymentService } from '../../services/shipment/shipmentPaymentService';
+import { DebitNoteService } from '../../services/debitNote/debitNoteService';
+import { CompanyProfile, QuoteData } from '../../types/logistics';
 
 interface ShipmentDetailModalProps {
   shipment: ShipmentRecord;
@@ -57,6 +66,12 @@ interface ShipmentDetailModalProps {
   onUpdated: (updated: ShipmentRecord) => void;
   onOpenQuotation?: (quoteId: string) => void;
   onOpenCarrierInvoiceAudit?: (shipmentId: string) => void;
+  onOpenDebitNote?: (quote: QuoteData) => void;
+  onOpenPaymentHub?: (quoteId: string) => void;
+  quotes?: QuoteData[];
+  companyProfile?: CompanyProfile;
+  initialTab?: TabType;
+  initialFinancialSection?: 'payments' | 'disbursements' | 'audit_snapshot';
   currentUser?: { uid: string; displayName?: string; email?: string };
   activeLanguage?: 'vi' | 'en';
 }
@@ -83,16 +98,82 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
   onUpdated,
   onOpenQuotation,
   onOpenCarrierInvoiceAudit,
+  onOpenDebitNote,
+  onOpenPaymentHub,
+  quotes = [],
+  companyProfile,
+  initialTab = 'overview',
+  initialFinancialSection = 'payments',
   currentUser = { uid: 'user_default', displayName: 'Logistics Operator' },
   activeLanguage = 'vi',
 }) => {
-  if (!isOpen) return null;
-
-  const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
+  const [financialSubTab, setFinancialSubTab] = useState<'payments' | 'disbursements' | 'audit_snapshot'>(initialFinancialSection);
   const [simulationMode, setSimulationMode] = useState<'route' | 'cargo'>('route');
   const [currentShipment, setCurrentShipment] = useState<ShipmentRecord>(shipment);
+  const [disbursementTick, setDisbursementTick] = useState(0);
+  const [paymentTick, setPaymentTick] = useState(0);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCurrentShipment(shipment);
+  }, [shipment]);
+
+  React.useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+    if (isOpen && initialFinancialSection) {
+      setFinancialSubTab(initialFinancialSection);
+    }
+  }, [isOpen, initialTab, initialFinancialSection, shipment.id]);
+
+  React.useEffect(() => {
+    const onDisbChange = () => setDisbursementTick(t => t + 1);
+    const onPayChange = () => setPaymentTick(t => t + 1);
+    const onVaultChange = () => {
+      setDisbursementTick(t => t + 1);
+      setPaymentTick(t => t + 1);
+    };
+    window.addEventListener('shipment-disbursements-updated', onDisbChange);
+    window.addEventListener('shipment-payments-updated', onPayChange);
+    window.addEventListener('cloud-vault-module-updated', onVaultChange);
+    return () => {
+      window.removeEventListener('shipment-disbursements-updated', onDisbChange);
+      window.removeEventListener('shipment-payments-updated', onPayChange);
+      window.removeEventListener('cloud-vault-module-updated', onVaultChange);
+    };
+  }, []);
+
+  const linkedQuote = React.useMemo(() => {
+    if (!currentShipment.quotationId && !currentShipment.quotationNumber) return null;
+    return quotes.find(
+      q => q.id === currentShipment.quotationId || q.quoteNumber === currentShipment.quotationNumber
+    ) || null;
+  }, [quotes, currentShipment.quotationId, currentShipment.quotationNumber]);
+
+  const disbursementItems = React.useMemo(
+    () => ShipmentDisbursementService.getDisbursementsForShipment(currentShipment.id),
+    [currentShipment.id, disbursementTick]
+  );
+
+  const disbursementSummary = React.useMemo(
+    () => ShipmentDisbursementService.computeDisbursementSummary(disbursementItems, currentShipment.status),
+    [disbursementItems, currentShipment.status]
+  );
+
+  const paymentSummary = React.useMemo(() => {
+    const payments = ShipmentPaymentService.getPaymentsForShipment(currentShipment.id);
+    const dns = DebitNoteService.getDebitNotesForShipment(currentShipment.id, currentShipment.quotationId);
+    return ShipmentPaymentService.computePaymentSummary({
+      shipment: currentShipment,
+      payments,
+      disbursements: disbursementItems,
+      debitNotes: dns,
+      linkedQuote,
+    });
+  }, [currentShipment, disbursementItems, linkedQuote, paymentTick, disbursementTick]);
 
   // General edit mode
   const [isEditingOverview, setIsEditingOverview] = useState(false);
@@ -173,6 +254,8 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
       console.error('Failed to update overview:', err);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs overflow-hidden">
@@ -262,7 +345,7 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
             { id: 'milestones', labelVi: 'Mốc Dịch Vụ', labelEn: 'Milestones', icon: CheckCircle2 },
             { id: 'deadlines', labelVi: 'Hạn Chót Cut-off', labelEn: 'Deadlines & Cutoffs', icon: Clock },
             { id: 'documents', labelVi: `Chứng Từ (${currentShipment.linkedDocumentIds?.length || 0})`, labelEn: `Documents (${currentShipment.linkedDocumentIds?.length || 0})`, icon: FileText },
-            { id: 'financial', labelVi: 'Tài Chính Tham Chiếu', labelEn: 'Quotation Snapshot', icon: DollarSign },
+            { id: 'financial', labelVi: `Thu Tiền & Chi Hộ (${paymentSummary.totalPaymentsCount + disbursementSummary.totalCount})`, labelEn: `Finance (${paymentSummary.totalPaymentsCount + disbursementSummary.totalCount})`, icon: DollarSign },
             { id: 'audit', labelVi: 'Lịch Sử / Audit', labelEn: 'Audit Trail', icon: History },
           ].map(t => {
             const isSel = activeTab === t.id;
@@ -316,6 +399,141 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Dual Financial Summary Cards: Customer Payments & Advance Disbursements */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {/* Card 1: Customer Payments */}
+                <div className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  paymentSummary.needsPaymentAlert
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/70'
+                    : paymentSummary.releaseGateStatus === 'READY_TO_RELEASE'
+                    ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60'
+                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
+                }`}>
+                  <div className="flex items-start gap-3">
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      paymentSummary.needsPaymentAlert
+                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                    }`}>
+                      <CreditCard className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="text-xs space-y-1 flex-1 min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                        <span>
+                          {activeLanguage === 'vi'
+                            ? 'Khách Đã Thanh Toán'
+                            : 'Customer Payments'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          paymentSummary.releaseGateStatus === 'READY_TO_RELEASE'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
+                            : paymentSummary.releaseGateStatus === 'PARTIAL_HOLD'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-200'
+                            : paymentSummary.releaseGateStatus === 'UNPAID_HOLD'
+                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/70 dark:text-rose-200'
+                            : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        }`}>
+                          {paymentSummary.releaseGateStatus === 'READY_TO_RELEASE'
+                            ? 'Đủ ĐK Thả B/L'
+                            : paymentSummary.releaseGateStatus === 'PARTIAL_HOLD'
+                            ? `Thu ${paymentSummary.collectionRatePercent}%`
+                            : paymentSummary.releaseGateStatus === 'UNPAID_HOLD'
+                            ? 'Chưa thu tiền'
+                            : 'Chưa phát sinh'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                        {paymentSummary.totalReceivableVnd > 0 || paymentSummary.totalPaidVnd > 0
+                          ? `Đã thu: ${paymentSummary.totalPaidVnd.toLocaleString()} đ • Còn nợ: ${paymentSummary.outstandingBalanceVnd.toLocaleString()} đ`
+                          : activeLanguage === 'vi'
+                          ? 'Chưa ghi nhận thanh toán từ khách hàng.'
+                          : 'No customer payments logged yet.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinancialSubTab('payments');
+                        setActiveTab('financial');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>
+                        {paymentSummary.totalPaymentsCount > 0
+                          ? activeLanguage === 'vi'
+                            ? `Xem / Ghi Thu Tiền (${paymentSummary.totalPaymentsCount})`
+                            : `Payments (${paymentSummary.totalPaymentsCount})`
+                          : activeLanguage === 'vi'
+                          ? '+ Ghi Khách Thanh Toán'
+                          : '+ Log Payment'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Card 2: Customer Advance Disbursements */}
+                <div className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  disbursementSummary.needsAttentionAlert
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/70'
+                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
+                }`}>
+                  <div className="flex items-start gap-3">
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      disbursementSummary.needsAttentionAlert
+                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300'
+                        : 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                    }`}>
+                      <Wallet className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="text-xs space-y-1 flex-1 min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                        <span>
+                          {activeLanguage === 'vi'
+                            ? 'Chi Phí Ứng Trước (Chi Hộ)'
+                            : 'Advance Disbursements'}
+                        </span>
+                        {disbursementSummary.unbilledCount > 0 && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 text-[10px] font-semibold font-mono tabular-nums">
+                            {disbursementSummary.unbilledCount} chưa lên D/N
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                        {disbursementSummary.totalCount > 0
+                          ? `Đã ứng: ${disbursementSummary.totalDisbursedVnd.toLocaleString()} đ • Đã thu hồi: ${disbursementSummary.recoveredVnd.toLocaleString()} đ`
+                          : activeLanguage === 'vi'
+                          ? 'Chưa ghi nhận chi hộ thuế, LOLO, D/O, kiểm hóa...'
+                          : 'No advances recorded yet.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinancialSubTab('disbursements');
+                        setActiveTab('financial');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>
+                        {disbursementSummary.totalCount > 0
+                          ? activeLanguage === 'vi'
+                            ? `Mở Sổ Chi Hộ (${disbursementSummary.totalCount})`
+                            : `Advances (${disbursementSummary.totalCount})`
+                          : activeLanguage === 'vi'
+                          ? '+ Ghi Chi Phí Ứng'
+                          : '+ Log Advance'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
 
               {/* Route & Schedule Box */}
               <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
@@ -785,9 +1003,103 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: FINANCIAL REFERENCE (PROTECTED SNAPSHOT) */}
+          {/* TAB 5: FINANCIAL (PAYMENTS, DISBURSEMENTS & AUDIT) */}
           {activeTab === 'financial' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
+              {/* Sub-navigation switcher (0ms local state) */}
+              <div className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFinancialSubTab('payments')}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    financialSubTab === 'payments'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-2xs border border-emerald-200/70 dark:border-emerald-800/60'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>
+                    {activeLanguage === 'vi'
+                      ? `1. Khách Đã Thanh Toán (${paymentSummary.totalPaymentsCount})`
+                      : `1. Customer Payments (${paymentSummary.totalPaymentsCount})`}
+                  </span>
+                  {paymentSummary.needsPaymentAlert && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFinancialSubTab('disbursements')}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    financialSubTab === 'disbursements'
+                      ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-2xs border border-blue-200/70 dark:border-blue-800/60'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>
+                    {activeLanguage === 'vi'
+                      ? `2. Chi Phí Ứng Trước / Chi Hộ (${disbursementSummary.totalCount})`
+                      : `2. Advance Disbursements (${disbursementSummary.totalCount})`}
+                  </span>
+                  {disbursementSummary.needsAttentionAlert && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFinancialSubTab('audit_snapshot')}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    financialSubTab === 'audit_snapshot'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs border border-slate-200 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>
+                    {activeLanguage === 'vi'
+                      ? '3. Đối Soát Hãng Tàu & Snapshot'
+                      : '3. Audit & Financial Snapshot'}
+                  </span>
+                </button>
+              </div>
+
+              {financialSubTab === 'payments' && (
+                <ShipmentPaymentsPanel
+                  shipment={currentShipment}
+                  linkedQuote={linkedQuote}
+                  companyProfile={companyProfile}
+                  currentUser={currentUser}
+                  activeLanguage={activeLanguage}
+                  onOpenDebitNote={onOpenDebitNote}
+                  onOpenPaymentHub={onOpenPaymentHub}
+                  onPaymentsChanged={() => {
+                    setPaymentTick(t => t + 1);
+                    setDisbursementTick(t => t + 1);
+                  }}
+                />
+              )}
+
+              {financialSubTab === 'disbursements' && (
+                <ShipmentDisbursementsPanel
+                  shipment={currentShipment}
+                  linkedQuote={linkedQuote}
+                  companyProfile={companyProfile}
+                  currentUser={currentUser}
+                  activeLanguage={activeLanguage}
+                  onOpenDebitNote={onOpenDebitNote}
+                  onDisbursementsChanged={() => {
+                    setDisbursementTick(t => t + 1);
+                    setPaymentTick(t => t + 1);
+                  }}
+                />
+              )}
+
+              {financialSubTab === 'audit_snapshot' && (
+                <>
+
               {/* Carrier Invoice Audit & Leakage Guard Banner */}
               <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
                 <div className="flex items-center gap-3">
@@ -895,6 +1207,8 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                     : 'This shipment was created manually without a quotation snapshot.'
                   }
                 </div>
+              )}
+                </>
               )}
             </div>
           )}
