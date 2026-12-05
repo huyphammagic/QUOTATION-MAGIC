@@ -18,10 +18,26 @@ import {
   X,
   Send,
   Save,
-  HelpCircle
+  HelpCircle,
+  Plus,
+  Ship,
+  Banknote,
+  Edit3,
+  Trash2
 } from 'lucide-react';
-import { SoaRecord, SoaEntry } from '../../types/soa';
+import { SoaRecord, SoaEntry, SoaShipmentPaymentEntry } from '../../types/soa';
+import { CustomerInfo, CompanyProfile } from '../../types/logistics';
+import {
+  ShipmentPaymentMethod,
+  ShipmentPaymentPurpose,
+  ShipmentPaymentStatus,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_PURPOSE_LABELS,
+  PAYMENT_RECORD_STATUS_META,
+} from '../../types/shipmentPayment';
 import { SoaService, buildSoaForCustomer } from '../../services/soa/soaService';
+import { ShipmentPaymentService } from '../../services/shipment/shipmentPaymentService';
+import { getShipments } from '../../services/shipment/shipmentService';
 import { exportSoaPdf } from '../../utils/exportSoaPdf';
 import { exportSoaExcel } from '../../utils/exportSoaExcel';
 import { formatUSD, formatVND, formatNumberVND } from '../../utils/formatters';
@@ -30,6 +46,8 @@ interface StatementOfAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialCustomerName?: string;
+  initialCustomerInfo?: CustomerInfo;
+  companyProfile?: CompanyProfile;
   onOpenDebitNoteForId?: (debitNoteId: string) => void;
 }
 
@@ -37,6 +55,8 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
   isOpen,
   onClose,
   initialCustomerName,
+  initialCustomerInfo,
+  companyProfile,
   onOpenDebitNoteForId
 }) => {
   const [activeTab, setActiveTab] = useState<'editor' | 'preview' | 'history'>('editor');
@@ -62,18 +82,76 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
   const [previewZoom, setPreviewZoom] = useState(100);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
 
-  // Quick Payment Modal
+  // Quick Payment Modal (Debit Note)
   const [quickPayEntry, setQuickPayEntry] = useState<SoaEntry | null>(null);
   const [quickPayAmount, setQuickPayAmount] = useState<number>(0);
 
+  // Real-time sync & notification state
+  const [syncTick, setSyncTick] = useState(0);
+  const [noticeBanner, setNoticeBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [pendingDeleteTrancheId, setPendingDeleteTrancheId] = useState<string | null>(null);
+
+  // Shipment Payment Tranche Quick Add/Edit Modal
+  const [isTrancheModalOpen, setIsTrancheModalOpen] = useState(false);
+  const [trancheEditingId, setTrancheEditingId] = useState<string | null>(null);
+  const [trancheShipmentSelect, setTrancheShipmentSelect] = useState<string>('');
+  const [trancheCustomShipmentNo, setTrancheCustomShipmentNo] = useState<string>('');
+  const [tranchePaymentDate, setTranchePaymentDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [trancheAmount, setTrancheAmount] = useState<number>(0);
+  const [trancheCurrency, setTrancheCurrency] = useState<'VND' | 'USD'>('VND');
+  const [trancheExchangeRate, setTrancheExchangeRate] = useState<number>(25400);
+  const [trancheMethod, setTrancheMethod] = useState<ShipmentPaymentMethod>('BANK_TRANSFER');
+  const [tranchePurpose, setTranchePurpose] = useState<ShipmentPaymentPurpose>('FREIGHT_AND_SERVICES');
+  const [trancheTitle, setTrancheTitle] = useState<string>('');
+  const [trancheTransactionRef, setTrancheTransactionRef] = useState<string>('');
+  const [trancheBankAccount, setTrancheBankAccount] = useState<string>('Vietcombank');
+  const [trancheDebitNoteId, setTrancheDebitNoteId] = useState<string>('');
+  const [trancheNotes, setTrancheNotes] = useState<string>('');
+  const [trancheStatus, setTrancheStatus] = useState<ShipmentPaymentStatus>('CONFIRMED');
+
   const previewRef = useRef<HTMLDivElement>(null);
+
+  // Real-time Firestore & Cross-Tab Sync when SOA Modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const triggerRefresh = () => setSyncTick(t => t + 1);
+
+    // Preload shipments so customer shipment dropdown is populated
+    getShipments('company_profile', { pageLimit: 100 })
+      .then(() => triggerRefresh())
+      .catch(() => {});
+
+    const unsubPayments = ShipmentPaymentService.subscribeToPaymentsSync(triggerRefresh);
+    window.addEventListener('shipment-payments-updated', triggerRefresh);
+    window.addEventListener('debit-notes-updated', triggerRefresh);
+    window.addEventListener('cloud-vault-module-updated', triggerRefresh);
+
+    return () => {
+      unsubPayments();
+      window.removeEventListener('shipment-payments-updated', triggerRefresh);
+      window.removeEventListener('debit-notes-updated', triggerRefresh);
+      window.removeEventListener('cloud-vault-module-updated', triggerRefresh);
+    };
+  }, [isOpen, companyProfile]);
 
   // Initialize customers and dates
   useEffect(() => {
     if (!isOpen) return;
 
     const customers = SoaService.getAvailableCustomerNames();
-    setAvailableCustomers(customers);
+    const cleanedInitial = (initialCustomerName || '').trim();
+    const matchedCustomer = cleanedInitial
+      ? customers.find(c => {
+          const cLower = c.toLowerCase();
+          const tLower = cleanedInitial.toLowerCase();
+          return cLower === tLower || cLower.includes(tLower) || tLower.includes(cLower);
+        })
+      : undefined;
+
+    const mergedCustomers =
+      cleanedInitial && !matchedCustomer ? [cleanedInitial, ...customers] : customers;
+    setAvailableCustomers(mergedCustomers);
 
     const now = new Date();
     const curYear = now.getFullYear();
@@ -86,21 +164,66 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
     setPeriodFrom(defFrom);
     setPeriodTo(defTo);
 
-    const targetCustomer = initialCustomerName && customers.includes(initialCustomerName)
-      ? initialCustomerName
-      : (customers[0] || 'Công ty TNHH Tiếp Vận Tân Cảng');
+    const targetCustomer = matchedCustomer || cleanedInitial || mergedCustomers[0] || '';
 
     setSelectedCustomer(targetCustomer);
     setSavedSoaList(SoaService.getAllSoaRecords());
   }, [isOpen, initialCustomerName]);
 
-  // When customer or dates change, recalculate SOA
+  // Keep customer dropdown fresh when new payments/shipments sync
+  useEffect(() => {
+    if (!isOpen || syncTick === 0) return;
+    const customers = SoaService.getAvailableCustomerNames();
+    const cleanedInitial = (initialCustomerName || '').trim();
+    setAvailableCustomers(prev => {
+      const merged = new Set([...customers, ...prev]);
+      if (cleanedInitial) merged.add(cleanedInitial);
+      return Array.from(merged).filter(Boolean);
+    });
+  }, [isOpen, syncTick, initialCustomerName]);
+
+  // When customer, dates, or synced data change, recalculate SOA
   useEffect(() => {
     if (!isOpen || !selectedCustomer) return;
 
-    const generated = buildSoaForCustomer(selectedCustomer, periodFrom, periodTo);
+    const matchesInitialInfo =
+      initialCustomerInfo &&
+      ((initialCustomerInfo.companyName || '').trim().toLowerCase() === selectedCustomer.trim().toLowerCase() ||
+        (initialCustomerInfo.customerName || '').trim().toLowerCase() === selectedCustomer.trim().toLowerCase());
+
+    const generated = buildSoaForCustomer(
+      selectedCustomer,
+      periodFrom,
+      periodTo,
+      undefined,
+      matchesInitialInfo ? initialCustomerInfo : undefined,
+      companyProfile
+    );
     setActiveSoa(generated);
-  }, [isOpen, selectedCustomer, periodFrom, periodTo]);
+  }, [isOpen, selectedCustomer, periodFrom, periodTo, initialCustomerInfo, companyProfile, syncTick]);
+
+  const customerShipments = useMemo(() => {
+    if (!isOpen || !selectedCustomer) return [];
+    return SoaService.getCustomerShipmentOptions(selectedCustomer);
+  }, [isOpen, selectedCustomer, syncTick]);
+
+  const combinedPaidVnd = useMemo(() => {
+    if (!activeSoa) return 0;
+    const rate = activeSoa.exchangeRate || 25400;
+    return Math.round((activeSoa.totalPaidVnd || 0) + (activeSoa.totalPaidUsd || 0) * rate);
+  }, [activeSoa]);
+
+  const combinedBalanceDueVnd = useMemo(() => {
+    if (!activeSoa) return 0;
+    const rate = activeSoa.exchangeRate || 25400;
+    return Math.round((activeSoa.totalBalanceDueVnd || 0) + (activeSoa.totalBalanceDueUsd || 0) * rate);
+  }, [activeSoa]);
+
+  const combinedBilledVnd = useMemo(() => {
+    if (!activeSoa) return 0;
+    const rate = activeSoa.exchangeRate || 25400;
+    return Math.round((activeSoa.totalBilledVnd || 0) + (activeSoa.totalBilledUsd || 0) * rate);
+  }, [activeSoa]);
 
   // Handle Preset change
   const handlePresetChange = (preset: 'this_month' | 'last_month' | 'this_quarter' | 'all' | 'custom') => {
@@ -145,6 +268,13 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
     });
   }, [activeSoa, statusFilter, searchEntryQuery]);
 
+  const showNotice = (type: 'success' | 'error', message: string) => {
+    setNoticeBanner({ type, message });
+    setTimeout(() => {
+      setNoticeBanner(prev => (prev?.message === message ? null : prev));
+    }, 3500);
+  };
+
   // Handlers
   const handleExportPdf = async () => {
     if (!activeSoa) return;
@@ -153,7 +283,7 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
       await exportSoaPdf(activeSoa);
     } catch (e) {
       console.error('Lỗi xuất PDF SOA:', e);
-      alert('Có lỗi khi tạo file PDF SOA.');
+      showNotice('error', 'Có lỗi khi tạo file PDF SOA.');
     } finally {
       setIsExportingPdf(false);
     }
@@ -166,7 +296,7 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
       await exportSoaExcel(activeSoa);
     } catch (e) {
       console.error('Lỗi xuất Excel SOA:', e);
-      alert('Có lỗi khi tạo file Excel SOA.');
+      showNotice('error', 'Có lỗi khi tạo file Excel SOA.');
     } finally {
       setIsExportingExcel(false);
     }
@@ -184,17 +314,142 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
     window.print();
   };
 
-  // Submit quick payment
+  // Submit quick payment for Debit Note
   const handleConfirmQuickPayment = () => {
     if (!quickPayEntry || quickPayAmount <= 0) return;
     SoaService.recordPaymentForDebitNote(quickPayEntry.debitNoteId, quickPayAmount, quickPayAmount >= quickPayEntry.balanceDue);
-    
-    // Refresh SOA
-    if (selectedCustomer) {
-      const refreshed = buildSoaForCustomer(selectedCustomer, periodFrom, periodTo);
-      setActiveSoa(refreshed);
-    }
+    setSyncTick(t => t + 1);
     setQuickPayEntry(null);
+    showNotice('success', `Đã ghi nhận thu tiền cho Debit Note ${quickPayEntry.debitNoteNumber}.`);
+  };
+
+  const openAddTrancheModal = () => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const defaultShip = customerShipments[0];
+    setTrancheEditingId(null);
+    setTrancheShipmentSelect(defaultShip ? defaultShip.shipmentNumber : '__CUSTOM__');
+    setTrancheCustomShipmentNo('');
+    setTranchePaymentDate(todayStr);
+    setTrancheAmount(0);
+    setTrancheCurrency('VND');
+    setTrancheExchangeRate(activeSoa?.exchangeRate || 25400);
+    setTrancheMethod('BANK_TRANSFER');
+    setTranchePurpose('FREIGHT_AND_SERVICES');
+    setTrancheTitle('');
+    setTrancheTransactionRef('');
+    setTrancheBankAccount(activeSoa?.bankAccount?.bankName || companyProfile?.bankName || 'Vietcombank');
+    setTrancheDebitNoteId('');
+    setTrancheNotes('');
+    setTrancheStatus('CONFIRMED');
+    setIsTrancheModalOpen(true);
+  };
+
+  const openEditTrancheModal = (item: SoaShipmentPaymentEntry) => {
+    const known = customerShipments.find(s => s.shipmentNumber === item.shipmentNumber || s.shipmentId === item.shipmentId);
+    setTrancheEditingId(item.id);
+    setTrancheShipmentSelect(known ? known.shipmentNumber : '__CUSTOM__');
+    setTrancheCustomShipmentNo(known ? '' : item.shipmentNumber);
+    setTranchePaymentDate(item.paymentDate || new Date().toISOString().split('T')[0]);
+    setTrancheAmount(item.amount);
+    setTrancheCurrency(item.currency);
+    setTrancheExchangeRate(item.exchangeRate || 25400);
+    setTrancheMethod(item.paymentMethod);
+    setTranchePurpose(item.purpose);
+    setTrancheTitle(item.title);
+    setTrancheTransactionRef(item.transactionRef || '');
+    setTrancheBankAccount(item.bankAccountName || 'Vietcombank');
+    setTrancheDebitNoteId(item.debitNoteId || '');
+    setTrancheNotes(item.notes || '');
+    setTrancheStatus(item.status);
+    setIsTrancheModalOpen(true);
+  };
+
+  const handleSaveTranchePayment = () => {
+    if (!selectedCustomer) return;
+    const chosenShipNo =
+      trancheShipmentSelect === '__CUSTOM__'
+        ? trancheCustomShipmentNo.trim()
+        : trancheShipmentSelect;
+
+    if (!chosenShipNo) {
+      showNotice('error', 'Vui lòng chọn hoặc nhập mã lô hàng.');
+      return;
+    }
+    if (!tranchePaymentDate) {
+      showNotice('error', 'Vui lòng chọn ngày thanh toán.');
+      return;
+    }
+    if (!trancheAmount || trancheAmount <= 0) {
+      showNotice('error', 'Vui lòng nhập số tiền thanh toán lớn hơn 0.');
+      return;
+    }
+
+    const matchedShip = customerShipments.find(s => s.shipmentNumber === chosenShipNo);
+    const matchedDn = activeSoa?.entries.find(e => e.debitNoteId === trancheDebitNoteId);
+    const existingRecord = trancheEditingId
+      ? ShipmentPaymentService.getAllPayments().find(p => p.id === trancheEditingId)
+      : undefined;
+
+    const methodLabel = PAYMENT_METHOD_LABELS[trancheMethod]?.vi || trancheMethod;
+    const defaultTitle =
+      trancheTitle.trim() ||
+      `Thanh toán lô ${chosenShipNo} (${methodLabel})`;
+
+    ShipmentPaymentService.upsertPayment(
+      {
+        id: trancheEditingId || undefined,
+        companyId: matchedShip?.companyId || existingRecord?.companyId || 'company_profile',
+        shipmentId: matchedShip?.shipmentId || existingRecord?.shipmentId || `shp_ref_${chosenShipNo.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+        shipmentNumber: chosenShipNo,
+        quotationId: matchedShip?.quotationId || existingRecord?.quotationId,
+        quotationNumber: matchedShip?.quotationNumber || matchedDn?.quotationNumber || existingRecord?.quotationNumber,
+        customerId: matchedShip?.customerId || existingRecord?.customerId || selectedCustomer.toLowerCase().replace(/\s+/g, '_'),
+        customerName: selectedCustomer,
+        title: defaultTitle,
+        purpose: tranchePurpose,
+        paymentMethod: trancheMethod,
+        status: trancheStatus,
+        amount: trancheAmount,
+        currency: trancheCurrency,
+        exchangeRate: trancheExchangeRate || 25400,
+        paymentDate: tranchePaymentDate,
+        bankAccountName: trancheBankAccount.trim() || 'Tài khoản công ty',
+        transactionRef: trancheTransactionRef.trim() || `TRN-${Date.now().toString().slice(-6)}`,
+        receivedBy: companyProfile?.salesRepName || 'Kế toán công nợ',
+        notes: trancheNotes.trim() || undefined,
+        debitNoteId: trancheDebitNoteId || undefined,
+        debitNoteNumber: matchedDn?.debitNoteNumber || undefined,
+        createdBy: existingRecord?.createdBy || companyProfile?.salesRepName || 'Kế toán SOA',
+      },
+      companyProfile?.salesRepName || 'Kế toán SOA'
+    );
+
+    // Ensure the date period covers the payment date if custom/narrow filter would hide it
+    if (periodFrom && tranchePaymentDate < periodFrom) {
+      setPeriodFrom(tranchePaymentDate);
+      setPeriodPreset('custom');
+    }
+    if (periodTo && tranchePaymentDate > periodTo) {
+      setPeriodTo(tranchePaymentDate);
+      setPeriodPreset('custom');
+    }
+
+    setIsTrancheModalOpen(false);
+    setSyncTick(t => t + 1);
+    showNotice('success', `Đã lưu đợt thanh toán cho lô hàng ${chosenShipNo} và cập nhật tổng SOA.`);
+  };
+
+  const handleConfirmTrancheStatus = (paymentId: string) => {
+    ShipmentPaymentService.updatePaymentStatus(paymentId, 'CONFIRMED', companyProfile?.salesRepName || 'Kế toán SOA');
+    setSyncTick(t => t + 1);
+    showNotice('success', 'Đã xác nhận tiền vào tài khoản và cộng vào tổng đã thanh toán.');
+  };
+
+  const handleDeleteTranche = (paymentId: string) => {
+    ShipmentPaymentService.softDeletePayment(paymentId, companyProfile?.salesRepName || 'Kế toán SOA');
+    setPendingDeleteTrancheId(null);
+    setSyncTick(t => t + 1);
+    showNotice('success', 'Đã xóa đợt thanh toán khỏi đối soát lô hàng.');
   };
 
   if (!isOpen) return null;
@@ -284,13 +539,37 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
           </div>
 
           {activeSoa && (
-            <div className="flex items-center space-x-3 text-xs">
-              <span className="text-slate-500">
-                Tổng dư nợ cần thanh toán: <strong className="text-rose-600 font-mono font-bold text-sm">{formatVND(activeSoa.totalBalanceDueVnd)}</strong> VND
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">
+                <span>Tổng đã thanh toán:</span>
+                <strong className="text-emerald-700 font-mono font-bold text-sm">{formatVND(combinedPaidVnd)}</strong>
+                <span>VND</span>
+                {(activeSoa.totalPaidUsd || 0) > 0 && (
+                  <span className="text-[11px] font-mono text-emerald-700">({formatUSD(activeSoa.totalPaidUsd)})</span>
+                )}
+              </span>
+              <span className="text-slate-600">
+                Dư nợ còn lại: <strong className="text-rose-600 font-mono font-bold text-sm">{formatVND(combinedBalanceDueVnd)}</strong> VND
               </span>
             </div>
           )}
         </div>
+
+        {/* INLINE NOTICE BANNER */}
+        {noticeBanner && (
+          <div
+            className={`px-6 py-2 text-xs font-medium flex items-center justify-between border-b shrink-0 ${
+              noticeBanner.type === 'success'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+          >
+            <span>{noticeBanner.message}</span>
+            <button onClick={() => setNoticeBanner(null)} className="p-0.5 hover:opacity-70 cursor-pointer">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* TAB BODY */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50/50">
@@ -373,37 +652,44 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                       <div>
                         <div className="text-[11px] text-slate-500 font-medium">Tổng Cước Phát Sinh (Billed)</div>
                         <div className="text-lg font-black text-slate-900 mt-0.5 font-mono">
-                          {formatVND(activeSoa.totalBilledVnd)}
+                          {formatVND(combinedBilledVnd)}
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{activeSoa.entries.length} hóa đơn Debit Note</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          {activeSoa.entries.length} hóa đơn Debit Note
+                          {(activeSoa.totalBilledUsd || 0) > 0 ? ` • ${formatUSD(activeSoa.totalBilledUsd)}` : ''}
+                        </div>
                       </div>
                       <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-600">
                         <FileText className="w-5 h-5" />
                       </div>
                     </div>
 
-                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
+                    <div className="bg-emerald-50/40 p-3.5 rounded-xl border border-emerald-200 shadow-2xs flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-slate-500 font-medium">Đã Thu Hồi (Collected)</div>
-                        <div className="text-lg font-black text-emerald-600 mt-0.5 font-mono">
-                          {formatVND(activeSoa.totalPaidVnd)}
+                        <div className="text-[11px] text-emerald-800 font-bold uppercase tracking-wide">Tổng Tiền Đã Thanh Toán</div>
+                        <div className="text-xl font-black text-emerald-700 mt-0.5 font-mono">
+                          {formatVND(combinedPaidVnd)} đ
                         </div>
-                        <div className="text-[10px] text-emerald-600 font-medium mt-0.5">
-                          {activeSoa.totalBilledVnd > 0 ? Math.round((activeSoa.totalPaidVnd / activeSoa.totalBilledVnd) * 100) : 0}% tỷ lệ thu hồi
+                        <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                          {(activeSoa.shipmentPayments || []).filter(p => p.status === 'CONFIRMED').length} đợt thu lô hàng ({formatVND(activeSoa.shipmentPaymentsTotalVnd || 0)} đ)
+                          {combinedBilledVnd > 0 ? ` • ${Math.min(100, Math.round((combinedPaidVnd / combinedBilledVnd) * 100))}%` : ''}
                         </div>
                       </div>
-                      <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700">
                         <CheckCircle2 className="w-5 h-5" />
                       </div>
                     </div>
 
                     <div className="bg-white p-3.5 rounded-xl border border-rose-200 bg-rose-50/20 shadow-2xs flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-rose-700 font-bold uppercase tracking-wider">Tổng Dư Nợ Đến Hạn</div>
+                        <div className="text-[11px] text-rose-700 font-bold uppercase tracking-wider">Tổng Dư Nợ Còn Lại</div>
                         <div className="text-xl font-black text-rose-600 mt-0.5 font-mono">
-                          {formatVND(activeSoa.totalBalanceDueVnd)}
+                          {formatVND(combinedBalanceDueVnd)} đ
                         </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Cần đối soát & thanh toán</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Cần đối soát & thanh toán
+                          {(activeSoa.totalBalanceDueUsd || 0) > 0 ? ` (${formatUSD(activeSoa.totalBalanceDueUsd)})` : ''}
+                        </div>
                       </div>
                       <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600">
                         <DollarSign className="w-5 h-5" />
@@ -414,7 +700,7 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                       <div>
                         <div className="text-[11px] text-amber-700 font-bold uppercase tracking-wider">Nợ Quá Hạn (Overdue)</div>
                         <div className="text-lg font-black text-amber-700 mt-0.5 font-mono">
-                          {formatVND(activeSoa.totalOverdueVnd)}
+                          {formatVND(activeSoa.agingVnd.totalOverdue)}
                         </div>
                         <div className="text-[10px] text-amber-600 font-medium mt-0.5">
                           {activeSoa.entries.filter(e => e.overdueDays > 0).length} hóa đơn trễ hạn
@@ -638,6 +924,180 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                       </table>
                     </div>
 
+                  </div>
+
+                  {/* SHIPMENT PAYMENT TRANCHES LEDGER */}
+                  <div className="bg-white rounded-xl border border-emerald-200 shadow-xs overflow-hidden">
+                    <div className="p-3.5 bg-emerald-50/70 border-b border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-start sm:items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <Banknote className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-xs font-bold text-slate-900 uppercase">
+                              Chi Tiết Từng Đợt Thanh Toán Theo Lô Hàng ({(activeSoa.shipmentPayments || []).length} đợt)
+                            </h3>
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono text-[11px] font-bold">
+                              Đã xác nhận: {formatVND(activeSoa.shipmentPaymentsTotalVnd || 0)} VND
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Ghi chú đầy đủ ngày thanh toán, số tiền, phương thức, mã UNC & tổng hợp tự động vào Bảng đối chiếu công nợ (SOA)
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={openAddTrancheModal}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Ghi Đợt Thanh Toán</span>
+                      </button>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-900 text-white text-[10.5px]">
+                            <th className="py-2 px-2 text-center w-10">STT</th>
+                            <th className="py-2 px-2.5">Ngày TT</th>
+                            <th className="py-2 px-2.5">Mã Lô Hàng</th>
+                            <th className="py-2 px-2.5">Phương Thức & Số UNC</th>
+                            <th className="py-2 px-2.5">Nội Dung & Ghi Chú Đợt TT</th>
+                            <th className="py-2 px-2.5 text-right">Số Tiền Thanh Toán</th>
+                            <th className="py-2 px-2 text-center">Trạng Thái</th>
+                            <th className="py-2 px-2.5 text-center">Thao Tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-[11px]">
+                          {!activeSoa.shipmentPayments || activeSoa.shipmentPayments.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="py-8 text-center text-slate-400">
+                                Chưa có đợt thanh toán chi tiết nào cho lô hàng của khách hàng này trong kỳ. Nhấn &quot;+ Ghi Đợt Thanh Toán&quot; để ghi nhận.
+                              </td>
+                            </tr>
+                          ) : (
+                            activeSoa.shipmentPayments.map((sp, idx) => {
+                              const statusMeta = PAYMENT_RECORD_STATUS_META[sp.status];
+                              return (
+                                <tr key={sp.id} className="hover:bg-emerald-50/30 transition-colors">
+                                  <td className="py-2 px-2 text-center text-slate-400">{idx + 1}</td>
+                                  <td className="py-2 px-2.5 font-mono text-slate-700 whitespace-nowrap">{sp.paymentDate}</td>
+                                  <td className="py-2 px-2.5">
+                                    <div className="inline-flex items-center gap-1 font-bold text-blue-900 font-mono">
+                                      <Ship className="w-3 h-3 text-blue-500" />
+                                      <span>{sp.shipmentNumber}</span>
+                                    </div>
+                                    {sp.debitNoteNumber && (
+                                      <div className="text-[10px] text-slate-500 font-mono">D/N: {sp.debitNoteNumber}</div>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2.5">
+                                    <div className="font-semibold text-slate-800">{sp.paymentMethodLabel}</div>
+                                    <div className="text-[10px] text-slate-500 font-mono">
+                                      {sp.bankAccountName}{sp.transactionRef ? ` • ${sp.transactionRef}` : ''}
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-2.5 max-w-[240px]">
+                                    <div className="font-semibold text-slate-800 truncate" title={sp.title}>
+                                      {sp.title}
+                                    </div>
+                                    {(sp.notes || sp.attachmentNote) && (
+                                      <div className="text-[10px] text-slate-500 line-clamp-2" title={sp.notes || sp.attachmentNote}>
+                                        {sp.notes || sp.attachmentNote}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                    <div className="font-bold text-emerald-700">
+                                      {sp.currency === 'USD' ? formatUSD(sp.amount) : `${formatNumberVND(sp.amount)} đ`}
+                                    </div>
+                                    {sp.currency === 'USD' && (
+                                      <div className="text-[10px] text-slate-500">
+                                        ≈ {formatNumberVND(sp.amountVndEquivalent)} đ
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2 text-center whitespace-nowrap">
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${statusMeta?.badgeClass || ''}`}>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${statusMeta?.dotClass || 'bg-slate-400'}`} />
+                                      {statusMeta?.vi || sp.status}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                    <div className="flex items-center justify-center gap-1">
+                                      {sp.status === 'PENDING_VERIFY' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleConfirmTrancheStatus(sp.id)}
+                                          className="px-1.5 py-0.5 text-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded font-semibold cursor-pointer"
+                                          title="Xác nhận tiền đã vào tài khoản"
+                                        >
+                                          Xác nhận
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditTrancheModal(sp)}
+                                        className="p-1 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
+                                        title="Sửa ghi chú / chi tiết đợt thanh toán"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      {pendingDeleteTrancheId === sp.id ? (
+                                        <div className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteTranche(sp.id)}
+                                            className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-white rounded font-semibold cursor-pointer"
+                                          >
+                                            Xóa
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setPendingDeleteTrancheId(null)}
+                                            className="px-1 py-0.5 text-[10px] text-slate-500 hover:text-slate-700 cursor-pointer"
+                                          >
+                                            Hủy
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPendingDeleteTrancheId(sp.id)}
+                                          className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                          title="Xóa đợt thanh toán"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                        {activeSoa.shipmentPayments && activeSoa.shipmentPayments.length > 0 && (
+                          <tfoot>
+                            <tr className="bg-emerald-50/80 border-t border-emerald-200 font-bold text-[11px]">
+                              <td colSpan={5} className="py-2 px-3 text-right text-slate-700 uppercase">
+                                Tổng Số Tiền Đã Thanh Toán Theo Các Đợt Lô Hàng:
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono text-emerald-700">
+                                {formatNumberVND(activeSoa.shipmentPaymentsTotalVnd || 0)} đ
+                              </td>
+                              <td colSpan={2} className="py-2 px-2 text-center text-[10px] text-emerald-700 font-semibold">
+                                Tổng SOA đã thu: {formatNumberVND(combinedPaidVnd)} đ
+                              </td>
+                            </tr>
+                          </tfoot>
+                        )}
+                      </table>
+                    </div>
                   </div>
                 </>
               )}
@@ -871,6 +1331,54 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                         </table>
                       </div>
 
+                      {/* Section 4B: Shipment Payment Tranches in A4 Preview */}
+                      {activeSoa.shipmentPayments && activeSoa.shipmentPayments.length > 0 && (
+                        <div className="border border-emerald-200 rounded-lg overflow-hidden mb-2.5">
+                          <div className="bg-emerald-50 text-emerald-900 font-bold px-2.5 py-1 text-[9.5px] uppercase border-b border-emerald-200 flex items-center justify-between">
+                            <span>III. Chi Tiết Các Đợt Thanh Toán Theo Lô Hàng ({activeSoa.shipmentPayments.length} đợt)</span>
+                            <span className="font-mono text-emerald-700">
+                              Tổng đã xác nhận: {formatNumberVND(activeSoa.shipmentPaymentsTotalVnd || 0)} đ
+                            </span>
+                          </div>
+                          <table className="w-full text-xs border-collapse">
+                            <thead>
+                              <tr className="bg-slate-800 text-white text-[9px] font-bold">
+                                <th className="py-1 px-1 text-center">STT</th>
+                                <th className="py-1 px-1.5 text-center">Ngày TT</th>
+                                <th className="py-1 px-2 text-left">Mã Lô Hàng</th>
+                                <th className="py-1 px-2 text-left">Phương Thức & Số UNC</th>
+                                <th className="py-1 px-2 text-left">Nội Dung & Ghi Chú</th>
+                                <th className="py-1 px-2 text-right">Số Tiền</th>
+                                <th className="py-1 px-1.5 text-center">Trạng Thái</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-[9.5px]">
+                              {activeSoa.shipmentPayments.map((sp, idx) => (
+                                <tr key={sp.id} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
+                                  <td className="py-1 px-1 text-center text-slate-400">{idx + 1}</td>
+                                  <td className="py-1 px-1.5 text-center font-mono text-slate-700">{sp.paymentDate}</td>
+                                  <td className="py-1 px-2 font-bold text-blue-900 font-mono">{sp.shipmentNumber}</td>
+                                  <td className="py-1 px-2 text-slate-700">
+                                    {sp.paymentMethodLabel}{sp.transactionRef ? ` (${sp.transactionRef})` : ''}
+                                  </td>
+                                  <td className="py-1 px-2 text-slate-600 truncate max-w-[170px]" title={sp.notes || sp.title}>
+                                    {sp.title}{sp.notes ? ` — ${sp.notes}` : ''}
+                                  </td>
+                                  <td className="py-1 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                                    {sp.currency === 'USD' ? `${formatUSD(sp.amount)} (${formatNumberVND(sp.amountVndEquivalent)} đ)` : `${formatNumberVND(sp.amount)} đ`}
+                                  </td>
+                                  <td className="py-1 px-1.5 text-center">
+                                    <span className={`text-[8.5px] font-bold ${sp.status === 'CONFIRMED' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                      {sp.status === 'CONFIRMED' ? 'Đã thu' : 'Chờ sao kê'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
                       {/* Section 5: Bottom Blocks (Side by side) */}
                       <div className="grid grid-cols-12 gap-2.5 mb-2">
                         {/* Left Bank Box */}
@@ -923,15 +1431,21 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                           <div className="space-y-1 text-[10px]">
                             <div className="flex justify-between text-slate-600">
                               <span>Tổng cước phát hành:</span>
-                              <span className="font-semibold text-slate-800 font-mono">{formatNumberVND(activeSoa.totalBilledVnd)} đ</span>
+                              <span className="font-semibold text-slate-800 font-mono">{formatNumberVND(combinedBilledVnd)} đ</span>
                             </div>
                             <div className="flex justify-between text-slate-600">
-                              <span>Tổng tiền đã thu:</span>
-                              <span className="font-semibold text-emerald-600 font-mono">{formatNumberVND(activeSoa.totalPaidVnd)} đ</span>
+                              <span>Tổng tiền đã thanh toán:</span>
+                              <span className="font-bold text-emerald-700 font-mono">{formatNumberVND(combinedPaidVnd)} đ</span>
                             </div>
+                            {(activeSoa.shipmentPaymentsTotalVnd || 0) > 0 && (
+                              <div className="flex justify-between text-[9.5px] text-emerald-700 pl-2">
+                                <span>• Trong đó theo đợt lô hàng:</span>
+                                <span className="font-semibold font-mono">{formatNumberVND(activeSoa.shipmentPaymentsTotalVnd || 0)} đ</span>
+                              </div>
+                            )}
                             <div className="flex justify-between text-slate-600">
                               <span>Tổng nợ quá hạn:</span>
-                              <span className="font-bold text-rose-600 font-mono">{formatNumberVND(activeSoa.totalOverdueVnd)} đ</span>
+                              <span className="font-bold text-rose-600 font-mono">{formatNumberVND(activeSoa.agingVnd.totalOverdue)} đ</span>
                             </div>
                           </div>
 
@@ -940,7 +1454,7 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                               TỔNG DƯ NỢ CẦN THANH TOÁN:
                             </div>
                             <div className="text-base font-black text-rose-600 tracking-tight mt-0.5 font-mono">
-                              {formatNumberVND(activeSoa.totalBalanceDueVnd)} VND
+                              {formatNumberVND(combinedBalanceDueVnd)} VND
                             </div>
                           </div>
                         </div>
@@ -1154,6 +1668,227 @@ export const StatementOfAccountModal: React.FC<StatementOfAccountModalProps> = (
                   className="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-xs"
                 >
                   Xác Nhận Thu Tiền
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SHIPMENT PAYMENT TRANCHE MODAL (ADD / EDIT) */}
+        {isTrancheModalOpen && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-2xs">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <div className="flex items-center space-x-2">
+                  <Banknote className="w-4 h-4 text-emerald-600" />
+                  <h3 className="text-xs font-bold text-slate-900 uppercase">
+                    {trancheEditingId ? 'Cập Nhật Đợt Thanh Toán Lô Hàng' : 'Ghi Chú Đợt Thanh Toán Lô Hàng'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTrancheModalOpen(false)}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Chọn Lô Hàng (Shipment)
+                  </label>
+                  <select
+                    value={trancheShipmentSelect}
+                    onChange={(e) => setTrancheShipmentSelect(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:ring-1 focus:ring-emerald-500"
+                  >
+                    {customerShipments.map(s => (
+                      <option key={s.shipmentNumber} value={s.shipmentNumber}>
+                        {s.shipmentNumber}{s.routeLabel ? ` (${s.routeLabel})` : ''}
+                      </option>
+                    ))}
+                    <option value="__CUSTOM__">+ Nhập mã lô hàng thủ công...</option>
+                  </select>
+                  {trancheShipmentSelect === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      value={trancheCustomShipmentNo}
+                      onChange={(e) => setTrancheCustomShipmentNo(e.target.value)}
+                      placeholder="VD: SHP-2026-000123"
+                      className="mt-2 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg font-mono focus:ring-1 focus:ring-emerald-500"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Ngày Thanh Toán</label>
+                  <input
+                    type="date"
+                    value={tranchePaymentDate}
+                    onChange={(e) => setTranchePaymentDate(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phương Thức Thanh Toán</label>
+                  <select
+                    value={trancheMethod}
+                    onChange={(e) => setTrancheMethod(e.target.value as ShipmentPaymentMethod)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-emerald-500"
+                  >
+                    {(Object.keys(PAYMENT_METHOD_LABELS) as ShipmentPaymentMethod[]).map(m => (
+                      <option key={m} value={m}>
+                        {PAYMENT_METHOD_LABELS[m].vi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Số Tiền Thanh Toán</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={trancheCurrency === 'USD' ? '0.01' : '1000'}
+                    value={trancheAmount || ''}
+                    onChange={(e) => setTrancheAmount(Number(e.target.value) || 0)}
+                    placeholder="0"
+                    className="w-full px-3 py-1.5 text-xs font-bold text-emerald-700 font-mono border border-slate-300 rounded-lg focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Loại Tiền</label>
+                    <select
+                      value={trancheCurrency}
+                      onChange={(e) => setTrancheCurrency(e.target.value as 'VND' | 'USD')}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="VND">VND</option>
+                      <option value="USD">USD</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Tỷ Giá</label>
+                    <input
+                      type="number"
+                      value={trancheExchangeRate}
+                      onChange={(e) => setTrancheExchangeRate(Number(e.target.value) || 25400)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Mục Đích Đợt Thanh Toán</label>
+                  <select
+                    value={tranchePurpose}
+                    onChange={(e) => setTranchePurpose(e.target.value as ShipmentPaymentPurpose)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    {(Object.keys(PAYMENT_PURPOSE_LABELS) as ShipmentPaymentPurpose[]).map(p => (
+                      <option key={p} value={p}>
+                        {PAYMENT_PURPOSE_LABELS[p].vi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Trạng Thái Khoản Thu</label>
+                  <select
+                    value={trancheStatus}
+                    onChange={(e) => setTrancheStatus(e.target.value as ShipmentPaymentStatus)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="CONFIRMED">Đã vào tài khoản (Tính vào tổng đã thu)</option>
+                    <option value="PENDING_VERIFY">Chờ kiểm tra sao kê</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tài Khoản / Ngân Hàng Nhận</label>
+                  <input
+                    type="text"
+                    value={trancheBankAccount}
+                    onChange={(e) => setTrancheBankAccount(e.target.value)}
+                    placeholder="VD: Vietcombank"
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Số UNC / Mã Giao Dịch</label>
+                  <input
+                    type="text"
+                    value={trancheTransactionRef}
+                    onChange={(e) => setTrancheTransactionRef(e.target.value)}
+                    placeholder="VD: FT2612049981"
+                    className="w-full px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                {activeSoa && activeSoa.entries.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Liên Kết Debit Note (Tùy chọn — Tự trừ công nợ trên D/N)
+                    </label>
+                    <select
+                      value={trancheDebitNoteId}
+                      onChange={(e) => setTrancheDebitNoteId(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="">Không liên kết D/N (Thu trực tiếp theo lô hàng)</option>
+                      {activeSoa.entries.map(dn => (
+                        <option key={dn.debitNoteId} value={dn.debitNoteId}>
+                          {dn.debitNoteNumber} — Còn nợ: {dn.currency === 'USD' ? formatUSD(dn.balanceDue) : `${formatNumberVND(dn.balanceDue)} đ`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">Tiêu Đề Đợt Thanh Toán</label>
+                  <input
+                    type="text"
+                    value={trancheTitle}
+                    onChange={(e) => setTrancheTitle(e.target.value)}
+                    placeholder="VD: Thanh toán đợt 1 (Cọc Booking / Cước biển)"
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">Ghi Chú Chi Tiết</label>
+                  <textarea
+                    rows={2}
+                    value={trancheNotes}
+                    onChange={(e) => setTrancheNotes(e.target.value)}
+                    placeholder="Ghi chú chứng từ, nội dung chuyển khoản hoặc thỏa thuận với khách hàng..."
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsTrancheModalOpen(false)}
+                  className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveTranchePayment}
+                  className="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-xs cursor-pointer"
+                >
+                  {trancheEditingId ? 'Lưu Thay Đổi' : 'Lưu Đợt Thanh Toán'}
                 </button>
               </div>
             </div>

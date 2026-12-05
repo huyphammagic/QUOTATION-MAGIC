@@ -304,6 +304,85 @@ export async function exportSoaPdf(soa: SoaRecord): Promise<void> {
 
   currentY = (doc as any).lastAutoTable.finalY + 3.2;
 
+  // 5B. Optional AutoTable: Shipment Payment Tranches
+  if (soa.shipmentPayments && soa.shipmentPayments.length > 0) {
+    if (currentY + 26 > pageHeight - 45) {
+      doc.addPage();
+      currentY = 12;
+    }
+
+    doc.setFont('Roboto', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(4, 120, 87);
+    doc.text(
+      normalizeUnicode(
+        `CHI TIẾT CÁC ĐỢT THANH TOÁN THEO LÔ HÀNG (${soa.shipmentPayments.length} đợt - Đã xác nhận: ${formatNumberVND(soa.shipmentPaymentsTotalVnd || 0)} đ)`
+      ),
+      margin,
+      currentY + 2.5
+    );
+    currentY += 4.2;
+
+    const trancheRows = soa.shipmentPayments.map((sp, idx) => [
+      idx + 1,
+      sp.paymentDate,
+      sp.shipmentNumber,
+      normalizeUnicode(`${sp.paymentMethodLabel}${sp.transactionRef ? ` (${sp.transactionRef})` : ''}`),
+      normalizeUnicode(`${sp.title}${sp.notes ? ` - ${sp.notes}` : ''}`),
+      sp.currency === 'USD'
+        ? `${formatUSD(sp.amount)} (${formatNumberVND(sp.amountVndEquivalent)} đ)`
+        : `${formatNumberVND(sp.amount)} đ`,
+      sp.status === 'CONFIRMED' ? 'Đã thu' : 'Chờ sao kê',
+    ]);
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: margin, right: margin },
+      head: [[
+        'STT',
+        'Ngày TT',
+        'Mã Lô Hàng',
+        'Phương Thức & Số UNC',
+        'Nội Dung & Ghi Chú',
+        'Số Tiền',
+        'Trạng Thái',
+      ]],
+      body: trancheRows,
+      theme: 'grid',
+      styles: {
+        font: 'Roboto',
+        fontStyle: 'normal',
+        fontSize: 6.1,
+        cellPadding: 1.0,
+        valign: 'middle',
+        overflow: 'linebreak',
+        textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.15,
+      },
+      headStyles: {
+        fillColor: [6, 95, 70],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        halign: 'center',
+        valign: 'middle',
+        fontSize: 6.2,
+        cellPadding: 1.2,
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 9 },
+        1: { halign: 'center', cellWidth: 18 },
+        2: { halign: 'left', cellWidth: 28, fontStyle: 'bold' },
+        3: { halign: 'left', cellWidth: 38 },
+        4: { halign: 'left', cellWidth: 53 },
+        5: { halign: 'right', cellWidth: 27, fontStyle: 'bold', textColor: [4, 120, 87] },
+        6: { halign: 'center', cellWidth: 17 },
+      },
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 3.2;
+  }
+
   // 6. Section: Bank Details + Summary Box (Side by side)
   const leftW = 116;
   const rightW = contentWidth - leftW - 3; // 71mm
@@ -375,6 +454,11 @@ export async function exportSoaPdf(soa: SoaRecord): Promise<void> {
   }
 
   // Right Totals Box
+  const exRate = soa.exchangeRate || 25400;
+  const combinedBilled = Math.round((soa.totalBilledVnd || 0) + (soa.totalBilledUsd || 0) * exRate);
+  const combinedPaid = Math.round((soa.totalPaidVnd || 0) + (soa.totalPaidUsd || 0) * exRate);
+  const combinedDue = Math.round((soa.totalBalanceDueVnd || 0) + (soa.totalBalanceDueUsd || 0) * exRate);
+
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.25);
@@ -386,16 +470,18 @@ export async function exportSoaPdf(soa: SoaRecord): Promise<void> {
   doc.setTextColor(71, 85, 105);
 
   doc.text('Tổng cước phát sinh (Billed):', rightX + 2.5, rY);
-  doc.text(`${formatNumberVND(soa.totalBilledVnd)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
+  doc.text(`${formatNumberVND(combinedBilled)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
   rY += 3.6;
 
   doc.text('Tổng tiền đã thanh toán (Paid):', rightX + 2.5, rY);
-  doc.text(`${formatNumberVND(soa.totalPaidVnd)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
+  doc.setTextColor(4, 120, 87);
+  doc.text(`${formatNumberVND(combinedPaid)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
   rY += 3.6;
 
+  doc.setTextColor(71, 85, 105);
   doc.text('Tổng nợ quá hạn (Overdue):', rightX + 2.5, rY);
   doc.setTextColor(220, 38, 38);
-  doc.text(`${formatNumberVND(soa.totalOverdueVnd)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
+  doc.text(`${formatNumberVND(soa.agingVnd.totalOverdue)} đ`, rightX + rightW - 2.5, rY, { align: 'right' });
   rY += 3.2;
 
   // Divider
@@ -415,7 +501,7 @@ export async function exportSoaPdf(soa: SoaRecord): Promise<void> {
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(220, 38, 38);
-  doc.text(`${formatNumberVND(soa.totalBalanceDueVnd)} VND`, rightX + rightW - 3.5, rY + 6.5, { align: 'right' });
+  doc.text(`${formatNumberVND(combinedDue)} VND`, rightX + rightW - 3.5, rY + 6.5, { align: 'right' });
 
   currentY = bottomStartY + summaryBoxH + 3.0;
 

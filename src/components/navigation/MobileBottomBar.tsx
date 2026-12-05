@@ -16,7 +16,8 @@ import {
   CreditCard,
   Building2,
   Ship,
-  Compass
+  Compass,
+  FileText
 } from 'lucide-react';
 import { QuoteData } from '../../types/logistics';
 import { formatUSD, formatVND } from '../../utils/formatters';
@@ -36,6 +37,7 @@ interface MobileBottomBarProps {
   onOpenCustomer360?: () => void;
   onOpenMultiOption?: () => void;
   onOpenDebitNote?: () => void;
+  onOpenStatementOfAccount?: () => void;
   onOpenSavedQuotes?: () => void;
 }
 
@@ -53,6 +55,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   onOpenCustomer360,
   onOpenMultiOption,
   onOpenDebitNote,
+  onOpenStatementOfAccount,
   onOpenSavedQuotes,
 }) => {
   const [isActionsSheetOpen, setIsActionsSheetOpen] = useState(false);
@@ -210,6 +213,22 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
                 <div>
                   <div className="font-bold text-slate-900">Debit Note</div>
                   <div className="text-[10px] text-slate-400">Tạo giấy báo nợ & QR</div>
+                </div>
+              </button>
+            )}
+
+            {onOpenStatementOfAccount && (
+              <button
+                type="button"
+                onClick={() => { onOpenStatementOfAccount(); setIsActionsSheetOpen(false); }}
+                className="flex items-center gap-2.5 p-3 rounded-xl bg-teal-50/70 hover:bg-teal-100/70 border border-teal-200 text-left transition"
+              >
+                <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-bold text-teal-950">Công Nợ (SOA)</div>
+                  <div className="text-[10px] text-teal-700">Bảng đối chiếu khách hàng</div>
                 </div>
               </button>
             )}

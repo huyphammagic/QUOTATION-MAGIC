@@ -1,5 +1,10 @@
 import { CustomerInfo, CompanyProfile } from './logistics';
 import { DebitNoteBankAccount } from './debitNote';
+import {
+  ShipmentPaymentMethod,
+  ShipmentPaymentPurpose,
+  ShipmentPaymentStatus,
+} from './shipmentPayment';
 
 export type SoaAgingBracket = 
   | 'CURRENT'     // Còn trong hạn
@@ -36,6 +41,33 @@ export interface SoaEntry {
   notes?: string;
 }
 
+export interface SoaShipmentPaymentEntry {
+  id: string;
+  shipmentId: string;
+  shipmentNumber: string;
+  quotationNumber?: string;
+  title: string;
+  purpose: ShipmentPaymentPurpose;
+  purposeLabel: string;
+  paymentDate: string;
+  paymentMethod: ShipmentPaymentMethod;
+  paymentMethodLabel: string;
+  currency: 'VND' | 'USD';
+  amount: number;
+  exchangeRate: number;
+  amountVndEquivalent: number;
+  amountUsdEquivalent: number;
+  bankAccountName: string;
+  transactionRef: string;
+  debitNoteId?: string;
+  debitNoteNumber?: string;
+  isLinkedToDebitNoteInSoa: boolean;
+  receivedBy: string;
+  notes?: string;
+  attachmentNote?: string;
+  status: ShipmentPaymentStatus;
+}
+
 export type SoaStatus = 'DRAFT' | 'CONFIRMED' | 'SENT' | 'RECONCILED' | 'CANCELLED';
 
 export interface SoaAgingSummary {
@@ -65,6 +97,15 @@ export interface SoaRecord {
 
   // Danh sách các dòng Debit Note trong kỳ
   entries: SoaEntry[];
+
+  // Danh sách các đợt thanh toán chi tiết theo từng lô hàng
+  shipmentPayments?: SoaShipmentPaymentEntry[];
+  shipmentPaymentsTotalVnd?: number;
+  shipmentPaymentsTotalUsd?: number;
+  debitNotesPaidVnd?: number;
+  debitNotesPaidUsd?: number;
+  unlinkedShipmentPaymentsVnd?: number;
+  unlinkedShipmentPaymentsUsd?: number;
 
   // Tổng cộng VND
   totalBilledVnd: number;
@@ -102,3 +143,4 @@ export interface SoaRecord {
   createdAt: string;
   updatedAt: string;
 }
+

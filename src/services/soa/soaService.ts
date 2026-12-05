@@ -1,10 +1,31 @@
 import { DebitNoteRecord, DebitNoteBankAccount } from '../../types/debitNote';
 import { CustomerInfo, CompanyProfile } from '../../types/logistics';
-import { SoaRecord, SoaEntry, SoaAgingSummary, SoaAgingBracket, SoaEntryStatus } from '../../types/soa';
+import {
+  SoaRecord,
+  SoaEntry,
+  SoaAgingSummary,
+  SoaAgingBracket,
+  SoaEntryStatus,
+  SoaShipmentPaymentEntry,
+} from '../../types/soa';
+import {
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_PURPOSE_LABELS,
+} from '../../types/shipmentPayment';
+import { ShipmentRecord } from '../../types/shipment';
 import { DebitNoteService, DEFAULT_DEBIT_NOTE_BANKS, generateVietQrUrl } from '../debitNote/debitNoteService';
+import { ShipmentPaymentService } from '../shipment/shipmentPaymentService';
+import { getAllCachedShipments } from '../shipment/shipmentService';
 import { numberToVietnameseWords, numberToEnglishWords } from '../../utils/numberToWords';
 import { getModuleData, setModuleData } from '../firebase/cloudStorageVaultService';
 import '../shipment/shipmentDisbursementService';
+
+function matchesCustomerName(candidate: string | undefined, target: string): boolean {
+  const c = (candidate || '').trim().toLowerCase();
+  const t = (target || '').trim().toLowerCase();
+  if (!c || !t) return false;
+  return c === t || c.includes(t) || t.includes(c);
+}
 
 /**
  * Calculates overdue days and aging bracket for a given due date
@@ -95,20 +116,71 @@ export function buildSoaForCustomer(
   customerName: string,
   periodFrom?: string,
   periodTo?: string,
-  customBankAccount?: DebitNoteBankAccount
+  customBankAccount?: DebitNoteBankAccount,
+  fallbackCustomerInfo?: CustomerInfo,
+  fallbackCompanyProfile?: CompanyProfile
 ): SoaRecord {
   const allNotes = DebitNoteService.getAllDebitNotes();
   const customerNotes = allNotes.filter(dn => {
-    const cust = (dn.customer.companyName || dn.customer.customerName || '').trim().toLowerCase();
-    const target = customerName.trim().toLowerCase();
-    const match = cust.includes(target) || target.includes(cust);
-    if (!match) return false;
+    const cust = dn.customer.companyName || dn.customer.customerName || '';
+    if (!matchesCustomerName(cust, customerName)) return false;
 
     if (periodFrom && dn.issueDate < periodFrom) return false;
     if (periodTo && dn.issueDate > periodTo) return false;
 
     return true;
   });
+
+  const matchedDebitNoteIds = new Set(customerNotes.map(dn => dn.id));
+  const matchedQuotationNumbers = new Set(
+    customerNotes.map(dn => (dn.quotationNumber || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  // Pull detailed shipment payment tranches for this customer
+  const allShipmentPayments = ShipmentPaymentService.getAllPayments();
+  const customerShipmentPaymentsRaw = allShipmentPayments.filter(p => {
+    if (p.status === 'REVERSED') return false;
+    const customerMatch = matchesCustomerName(p.customerName, customerName);
+    const dnMatch = Boolean(p.debitNoteId && matchedDebitNoteIds.has(p.debitNoteId));
+    const quoteMatch = Boolean(
+      p.quotationNumber && matchedQuotationNumbers.has(p.quotationNumber.trim().toLowerCase())
+    );
+    if (!customerMatch && !dnMatch && !quoteMatch) return false;
+
+    if (p.paymentDate) {
+      if (periodFrom && p.paymentDate < periodFrom) return false;
+      if (periodTo && p.paymentDate > periodTo) return false;
+    }
+
+    return true;
+  });
+
+  const shipmentPayments: SoaShipmentPaymentEntry[] = customerShipmentPaymentsRaw.map(p => ({
+    id: p.id,
+    shipmentId: p.shipmentId,
+    shipmentNumber: p.shipmentNumber,
+    quotationNumber: p.quotationNumber,
+    title: p.title,
+    purpose: p.purpose,
+    purposeLabel: PAYMENT_PURPOSE_LABELS[p.purpose]?.vi || p.purpose,
+    paymentDate: p.paymentDate,
+    paymentMethod: p.paymentMethod,
+    paymentMethodLabel: PAYMENT_METHOD_LABELS[p.paymentMethod]?.vi || p.paymentMethod,
+    currency: p.currency,
+    amount: p.amount,
+    exchangeRate: p.exchangeRate,
+    amountVndEquivalent: p.amountVndEquivalent,
+    amountUsdEquivalent: p.amountUsdEquivalent,
+    bankAccountName: p.bankAccountName,
+    transactionRef: p.transactionRef,
+    debitNoteId: p.debitNoteId,
+    debitNoteNumber: p.debitNoteNumber,
+    isLinkedToDebitNoteInSoa: Boolean(p.debitNoteId && matchedDebitNoteIds.has(p.debitNoteId)),
+    receivedBy: p.receivedBy,
+    notes: p.notes,
+    attachmentNote: p.attachmentNote,
+    status: p.status,
+  }));
 
   const now = new Date();
   const todayStr = now.toISOString().split('T')[0];
@@ -126,12 +198,12 @@ export function buildSoaForCustomer(
 
   // Totals Calculation
   let totalBilledVnd = 0;
-  let totalPaidVnd = 0;
+  let debitNotesPaidVnd = 0;
   let totalBalanceDueVnd = 0;
   let totalOverdueVnd = 0;
 
   let totalBilledUsd = 0;
-  let totalPaidUsd = 0;
+  let debitNotesPaidUsd = 0;
   let totalBalanceDueUsd = 0;
   let totalOverdueUsd = 0;
 
@@ -144,12 +216,15 @@ export function buildSoaForCustomer(
     totalOverdue: 0
   };
 
-  const exRate = customerNotes[0]?.exchangeRate || 25400;
+  const exRate =
+    customerNotes[0]?.exchangeRate ||
+    customerShipmentPaymentsRaw[0]?.exchangeRate ||
+    25400;
 
   entries.forEach(entry => {
     if (entry.currency === 'USD') {
       totalBilledUsd += entry.originalAmount;
-      totalPaidUsd += entry.paidAmount;
+      debitNotesPaidUsd += entry.paidAmount;
       totalBalanceDueUsd += entry.balanceDue;
       if (entry.overdueDays > 0) totalOverdueUsd += entry.balanceDue;
 
@@ -162,7 +237,7 @@ export function buildSoaForCustomer(
       else if (entry.agingBracket === 'OVER_60') agingVnd.over60Days += dueVnd;
     } else {
       totalBilledVnd += entry.originalAmount;
-      totalPaidVnd += entry.paidAmount;
+      debitNotesPaidVnd += entry.paidAmount;
       totalBalanceDueVnd += entry.balanceDue;
       if (entry.overdueDays > 0) totalOverdueVnd += entry.balanceDue;
 
@@ -173,6 +248,33 @@ export function buildSoaForCustomer(
       else if (entry.agingBracket === 'OVER_60') agingVnd.over60Days += entry.balanceDue;
     }
   });
+
+  // Aggregate confirmed shipment payment tranches
+  let shipmentPaymentsTotalVnd = 0;
+  let shipmentPaymentsTotalUsd = 0;
+  let unlinkedShipmentPaymentsVnd = 0;
+  let unlinkedShipmentPaymentsUsd = 0;
+
+  shipmentPayments.forEach(sp => {
+    if (sp.status !== 'CONFIRMED') return;
+    shipmentPaymentsTotalVnd += sp.amountVndEquivalent || 0;
+    shipmentPaymentsTotalUsd += sp.amountUsdEquivalent || 0;
+
+    // Only apply payments NOT already tied to a Debit Note inside this SOA to avoid double counting
+    if (!sp.isLinkedToDebitNoteInSoa) {
+      if (sp.currency === 'USD' && totalBalanceDueUsd > 0) {
+        unlinkedShipmentPaymentsUsd += sp.amount || 0;
+      } else {
+        unlinkedShipmentPaymentsVnd += sp.amountVndEquivalent || 0;
+      }
+    }
+  });
+
+  const totalPaidVnd = Math.round(debitNotesPaidVnd + unlinkedShipmentPaymentsVnd);
+  const totalPaidUsd = Math.round((debitNotesPaidUsd + unlinkedShipmentPaymentsUsd) * 100) / 100;
+
+  totalBalanceDueVnd = Math.max(0, Math.round(totalBalanceDueVnd - unlinkedShipmentPaymentsVnd));
+  totalBalanceDueUsd = Math.max(0, Math.round((totalBalanceDueUsd - unlinkedShipmentPaymentsUsd) * 100) / 100);
 
   agingVnd.totalOverdue = agingVnd.days1to15 + agingVnd.days16to30 + agingVnd.days31to60 + agingVnd.over60Days;
 
@@ -186,7 +288,7 @@ export function buildSoaForCustomer(
     : undefined;
 
   const firstNote = customerNotes[0];
-  const customer: CustomerInfo = firstNote?.customer || {
+  const customer: CustomerInfo = firstNote?.customer || fallbackCustomerInfo || {
     companyName: customerName,
     customerName,
     taxId: 'Chưa cập nhật',
@@ -196,7 +298,7 @@ export function buildSoaForCustomer(
     contactPerson: customerName
   };
 
-  const company: CompanyProfile = firstNote?.company || {
+  const company: CompanyProfile = firstNote?.company || fallbackCompanyProfile || {
     name: 'CÔNG TY TNHH BOGI LOGISTICS & FORWARDING',
     englishName: 'BOGI LOGISTICS & FORWARDING CO., LTD',
     taxId: '0318999888',
@@ -226,6 +328,13 @@ export function buildSoaForCustomer(
     currency: totalBalanceDueUsd > 0 && totalBalanceDueVnd > 0 ? 'DUAL' : (totalBalanceDueUsd > 0 ? 'USD' : 'VND'),
     exchangeRate: exRate,
     entries,
+    shipmentPayments,
+    shipmentPaymentsTotalVnd: Math.round(shipmentPaymentsTotalVnd),
+    shipmentPaymentsTotalUsd: Math.round(shipmentPaymentsTotalUsd * 100) / 100,
+    debitNotesPaidVnd: Math.round(debitNotesPaidVnd),
+    debitNotesPaidUsd: Math.round(debitNotesPaidUsd * 100) / 100,
+    unlinkedShipmentPaymentsVnd: Math.round(unlinkedShipmentPaymentsVnd),
+    unlinkedShipmentPaymentsUsd: Math.round(unlinkedShipmentPaymentsUsd * 100) / 100,
     totalBilledVnd,
     totalPaidVnd,
     totalBalanceDueVnd,
@@ -286,18 +395,85 @@ export const SoaService = {
   },
 
   /**
-   * Returns all unique customer names present across Debit Notes
+   * Returns all unique customer names present across Debit Notes, Shipment Payments, and cached Shipments
    */
   getAvailableCustomerNames(): string[] {
-    const allNotes = DebitNoteService.getAllDebitNotes();
     const names = new Set<string>();
-    allNotes.forEach(dn => {
+
+    DebitNoteService.getAllDebitNotes().forEach(dn => {
       const name = dn.customer.companyName || dn.customer.customerName;
       if (name && name.trim()) {
         names.add(name.trim());
       }
     });
+
+    ShipmentPaymentService.getAllPayments().forEach(p => {
+      if (p.customerName && p.customerName.trim()) {
+        names.add(p.customerName.trim());
+      }
+    });
+
+    getAllCachedShipments().forEach(s => {
+      if (s.customerName && s.customerName.trim()) {
+        names.add(s.customerName.trim());
+      }
+    });
+
     return Array.from(names);
+  },
+
+  /**
+   * Returns known shipment options for a customer from cache + payment logs + debit notes
+   */
+  getCustomerShipmentOptions(customerName: string): Array<{
+    shipmentId: string;
+    shipmentNumber: string;
+    quotationId?: string;
+    quotationNumber?: string;
+    companyId?: string;
+    customerId?: string;
+    routeLabel?: string;
+  }> {
+    const map = new Map<string, {
+      shipmentId: string;
+      shipmentNumber: string;
+      quotationId?: string;
+      quotationNumber?: string;
+      companyId?: string;
+      customerId?: string;
+      routeLabel?: string;
+    }>();
+
+    const cached = getAllCachedShipments().filter(s => matchesCustomerName(s.customerName, customerName));
+    cached.forEach((s: ShipmentRecord) => {
+      map.set(s.shipmentNumber || s.id, {
+        shipmentId: s.id,
+        shipmentNumber: s.shipmentNumber,
+        quotationId: s.quotationId,
+        quotationNumber: s.quotationNumber,
+        companyId: s.companyId,
+        customerId: s.customerId,
+        routeLabel: `${s.origin || ''} → ${s.destination || ''}`.trim(),
+      });
+    });
+
+    ShipmentPaymentService.getAllPayments()
+      .filter(p => matchesCustomerName(p.customerName, customerName))
+      .forEach(p => {
+        const key = p.shipmentNumber || p.shipmentId;
+        if (key && !map.has(key)) {
+          map.set(key, {
+            shipmentId: p.shipmentId,
+            shipmentNumber: p.shipmentNumber,
+            quotationId: p.quotationId,
+            quotationNumber: p.quotationNumber,
+            companyId: p.companyId,
+            customerId: p.customerId,
+          });
+        }
+      });
+
+    return Array.from(map.values());
   },
 
   /**
@@ -319,3 +495,4 @@ export const SoaService = {
     DebitNoteService.saveDebitNote(updated);
   }
 };
+

@@ -72,16 +72,53 @@ export async function exportSoaExcel(soa: SoaRecord): Promise<void> {
     ]);
   });
 
+  const exRate = soa.exchangeRate || 25400;
+  const combinedBilledVnd = Math.round((soa.totalBilledVnd || 0) + (soa.totalBilledUsd || 0) * exRate);
+  const combinedPaidVnd = Math.round((soa.totalPaidVnd || 0) + (soa.totalPaidUsd || 0) * exRate);
+  const combinedDueVnd = Math.round((soa.totalBalanceDueVnd || 0) + (soa.totalBalanceDueUsd || 0) * exRate);
+
+  if (soa.shipmentPayments && soa.shipmentPayments.length > 0) {
+    excelRows.push([]);
+    excelRows.push(['IV. CHI TIẾT CÁC ĐỢT THANH TOÁN THEO LÔ HÀNG (SHIPMENT PAYMENT TRANCHES)']);
+    excelRows.push([
+      'STT',
+      'Ngày Thanh Toán',
+      'Mã Lô Hàng',
+      'Phương Thức Thanh Toán',
+      'Ngân Hàng / Số UNC',
+      'Nội Dung & Ghi Chú',
+      'Loại Tiền',
+      'Số Tiền',
+      'Quy Đổi (VND)',
+      'Trạng Thái',
+    ]);
+    soa.shipmentPayments.forEach((sp, idx) => {
+      excelRows.push([
+        idx + 1,
+        sp.paymentDate,
+        sp.shipmentNumber,
+        sp.paymentMethodLabel,
+        `${sp.bankAccountName}${sp.transactionRef ? ` - ${sp.transactionRef}` : ''}`,
+        `${sp.title}${sp.notes ? ` (${sp.notes})` : ''}`,
+        sp.currency,
+        sp.amount,
+        sp.amountVndEquivalent,
+        sp.status === 'CONFIRMED' ? 'Đã xác nhận' : 'Chờ sao kê',
+      ]);
+    });
+  }
+
   excelRows.push([]);
-  excelRows.push(['', '', '', '', '', '', 'TỔNG CƯỚC ĐÃ PHÁT HÀNH (VND):', soa.totalBilledVnd]);
-  excelRows.push(['', '', '', '', '', '', 'TỔNG TIỀN ĐÃ THANH TOÁN (VND):', soa.totalPaidVnd]);
-  excelRows.push(['', '', '', '', '', '', 'TỔNG NỢ QUÁ HẠN (VND):', soa.totalOverdueVnd]);
-  excelRows.push(['', '', '', '', '', '', 'TỔNG DƯ NỢ CẦN THANH TOÁN (VND):', soa.totalBalanceDueVnd]);
+  excelRows.push(['', '', '', '', '', '', 'TỔNG CƯỚC ĐÃ PHÁT HÀNH (VND):', combinedBilledVnd]);
+  excelRows.push(['', '', '', '', '', '', 'TỔNG TIỀN ĐÃ THANH TOÁN (VND):', combinedPaidVnd]);
+  excelRows.push(['', '', '', '', '', '', 'TỔNG ĐỢT THU THEO LÔ HÀNG (VND):', soa.shipmentPaymentsTotalVnd || 0]);
+  excelRows.push(['', '', '', '', '', '', 'TỔNG NỢ QUÁ HẠN (VND):', soa.agingVnd.totalOverdue]);
+  excelRows.push(['', '', '', '', '', '', 'TỔNG DƯ NỢ CẦN THANH TOÁN (VND):', combinedDueVnd]);
   excelRows.push([]);
   excelRows.push(['Số tiền bằng chữ (In words - VND):', soa.amountInWordsVi]);
   excelRows.push(['In English:', soa.amountInWordsEn]);
   excelRows.push([]);
-  excelRows.push(['IV. THÔNG TIN THANH TOÁN NGÂN HÀNG (BANK PAYMENT INSTRUCTIONS)']);
+  excelRows.push(['V. THÔNG TIN THANH TOÁN NGÂN HÀNG (BANK PAYMENT INSTRUCTIONS)']);
   excelRows.push(['Đơn vị thụ hưởng (Beneficiary):', soa.bankAccount.accountHolder]);
   excelRows.push(['Số tài khoản VND (A/C No.):', soa.bankAccount.accountNumber, 'Ngân hàng (Bank):', soa.bankAccount.bankName]);
   excelRows.push(['Nội dung chuyển khoản (Memo):', soa.paymentMemo]);

@@ -631,7 +631,8 @@ export default function App() {
   };
 
   const handleOpenStatementOfAccount = (customerName?: string) => {
-    setSoaCustomerName(customerName || quote.customer?.companyName || quote.customer?.customerName);
+    const resolvedName = (customerName || quote.customer?.companyName || quote.customer?.customerName || '').trim();
+    setSoaCustomerName(resolvedName || undefined);
     setIsSoaModalOpen(true);
   };
 
@@ -3386,9 +3387,24 @@ export default function App() {
                                 </span>
                               </div>
                             </div>
-                            <span className="text-[10px] font-semibold text-blue-600 group-hover:underline shrink-0">
-                              Sửa ▾
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {(quote.customer?.companyName?.trim() || quote.customer?.customerName?.trim()) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenStatementOfAccount();
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-[10px] font-bold transition-colors cursor-pointer"
+                                  title="Xem Bảng đối chiếu công nợ (SOA) của khách hàng này"
+                                >
+                                  Công nợ SOA
+                                </button>
+                              )}
+                              <span className="text-[10px] font-semibold text-blue-600 group-hover:underline shrink-0">
+                                Sửa ▾
+                              </span>
+                            </div>
                           </div>
                         )}
 
@@ -3429,6 +3445,7 @@ export default function App() {
                             onChangeQuoteMeta={handleChangeQuoteMeta}
                             onOpenCustomerManager={() => setIsCustomersOpen(true)}
                             onOpenCustomer360={() => handleOpenCustomer360()}
+                            onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                             onSaveToCrm={handleSaveCurrentCustomerToCrm}
                             onSelectCustomer={handleSelectCustomerForQuote}
                             isSavingToCrm={isSavingCustomerToCrm}
@@ -3473,6 +3490,7 @@ export default function App() {
                           onOpenProfitIntelligence={() => setIsProfitIntelligenceOpen(true)}
                           onOpenFreightRateBenchmarking={() => setIsFreightRateBenchmarkingOpen(true)}
                           onOpenDebitNote={() => handleOpenDebitNoteForQuote(quote)}
+                          onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                           onOpenExchangeRateModal={() => setIsExchangeRateModalOpen(true)}
                         />
                       </div>
@@ -3524,6 +3542,7 @@ export default function App() {
                         onChangeQuoteMeta={handleChangeQuoteMeta}
                         onOpenCustomerManager={() => setIsCustomersOpen(true)}
                         onOpenCustomer360={() => handleOpenCustomer360()}
+                        onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                         onSaveToCrm={handleSaveCurrentCustomerToCrm}
                         onSelectCustomer={handleSelectCustomerForQuote}
                         isSavingToCrm={isSavingCustomerToCrm}
@@ -3589,6 +3608,7 @@ export default function App() {
                       onOpenProfitIntelligence={() => setIsProfitIntelligenceOpen(true)}
                       onOpenFreightRateBenchmarking={() => setIsFreightRateBenchmarkingOpen(true)}
                       onOpenDebitNote={() => handleOpenDebitNoteForQuote(quote)}
+                      onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                       onOpenExchangeRateModal={() => setIsExchangeRateModalOpen(true)}
                     />
                   </>
@@ -3620,6 +3640,7 @@ export default function App() {
                     onOpenSendModal={() => setIsSendQuotationOpen(true)}
                     onOpenProfitIntelligence={() => setIsProfitIntelligenceOpen(true)}
                     onOpenDebitNote={() => handleOpenDebitNoteForQuote(quote)}
+                    onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                     onOpenExchangeRateModal={() => setIsExchangeRateModalOpen(true)}
                   />
                 )}
@@ -3655,6 +3676,7 @@ export default function App() {
                     onOpenSendModal={() => setIsSendQuotationOpen(true)}
                     onOpenProfitIntelligence={() => setIsProfitIntelligenceOpen(true)}
                     onOpenDebitNote={() => handleOpenDebitNoteForQuote(quote)}
+                    onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
                     onOpenExchangeRateModal={() => setIsExchangeRateModalOpen(true)}
                   />
                 )}
@@ -3701,6 +3723,7 @@ export default function App() {
         onOpenCustomer360={() => handleOpenCustomer360()}
         onOpenMultiOption={handleOpenMultiOptionQuote}
         onOpenDebitNote={() => handleOpenDebitNoteForQuote(quote)}
+        onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
         onOpenSavedQuotes={() => {
           setSavedQuotesInitialFilter('ALL');
           setIsSavedOpen(true);
@@ -4964,6 +4987,8 @@ export default function App() {
             isOpen={isSoaModalOpen}
             onClose={() => setIsSoaModalOpen(false)}
             initialCustomerName={soaCustomerName}
+            initialCustomerInfo={quote.customer}
+            companyProfile={company}
             onOpenDebitNoteForId={() => {
               setIsSoaModalOpen(false);
               const foundQ = savedQuotes.find(q => q.id) || quote;

@@ -281,6 +281,7 @@ interface CustomerFormProps {
   onSelectCustomer?: (customer: CustomerRecord) => void;
   isSavingToCrm?: boolean;
   onOpenCustomer360?: () => void;
+  onOpenStatementOfAccount?: () => void;
   errors?: CustomerFormErrors;
   shakeTrigger?: number;
 }
@@ -300,6 +301,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   onSelectCustomer,
   isSavingToCrm = false,
   onOpenCustomer360,
+  onOpenStatementOfAccount,
   errors,
   shakeTrigger = 0,
 }) => {
@@ -429,6 +431,19 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
             >
               <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span>360°</span>
+            </button>
+          )}
+
+          {onOpenStatementOfAccount && (
+            <button
+              type="button"
+              onClick={onOpenStatementOfAccount}
+              disabled={!customer.companyName?.trim() && !customer.customerName?.trim()}
+              className="press-physics-subtle inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 disabled:pointer-events-none border border-teal-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              title="Xem Bảng đối chiếu công nợ (Statement of Account - SOA) của khách hàng hiện tại"
+            >
+              <FileText className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              <span>Công nợ SOA</span>
             </button>
           )}
 

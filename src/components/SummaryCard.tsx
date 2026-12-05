@@ -18,7 +18,8 @@ import {
   AlertOctagon,
   Lock,
   BarChart3,
-  Receipt
+  Receipt,
+  FileText
 } from 'lucide-react';
 
 interface SummaryCardProps {
@@ -34,6 +35,7 @@ interface SummaryCardProps {
   onOpenProfitIntelligence?: () => void;
   onOpenFreightRateBenchmarking?: () => void;
   onOpenDebitNote?: () => void;
+  onOpenStatementOfAccount?: () => void;
   onOpenExchangeRateModal?: () => void;
   isSaving?: boolean;
   hasUnsavedChanges?: boolean;
@@ -53,6 +55,7 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
   onOpenProfitIntelligence,
   onOpenFreightRateBenchmarking,
   onOpenDebitNote,
+  onOpenStatementOfAccount,
   onOpenExchangeRateModal,
   isSaving = false,
   hasUnsavedChanges = false,
@@ -411,16 +414,31 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
               </button>
             </div>
 
-            {onOpenDebitNote && (
-              <button
-                type="button"
-                onClick={onOpenDebitNote}
-                className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-blue-200 border border-blue-500/30 font-bold text-xs py-1.5 px-3 rounded-xl transition-colors cursor-pointer"
-                title="Lập Debit Note (Giấy Báo Nợ) gửi khách hàng kèm mã VietQR"
-              >
-                <Receipt className="w-3.5 h-3.5 text-blue-400" />
-                <span>Tạo Debit Note Đòi Nợ</span>
-              </button>
+            {(onOpenDebitNote || onOpenStatementOfAccount) && (
+              <div className={`grid gap-1.5 ${onOpenDebitNote && onOpenStatementOfAccount ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {onOpenDebitNote && (
+                  <button
+                    type="button"
+                    onClick={onOpenDebitNote}
+                    className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-blue-200 border border-blue-500/30 font-bold text-xs py-1.5 px-2.5 rounded-xl transition-colors cursor-pointer"
+                    title="Lập Debit Note (Giấy Báo Nợ) gửi khách hàng kèm mã VietQR"
+                  >
+                    <Receipt className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span className="truncate">Debit Note</span>
+                  </button>
+                )}
+                {onOpenStatementOfAccount && (
+                  <button
+                    type="button"
+                    onClick={onOpenStatementOfAccount}
+                    className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-teal-200 border border-teal-500/35 font-bold text-xs py-1.5 px-2.5 rounded-xl transition-colors cursor-pointer"
+                    title="Xem Bảng đối chiếu công nợ (Statement of Account - SOA) của khách hàng hiện tại"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                    <span className="truncate">Công Nợ SOA</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -611,16 +629,31 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
             </button>
           )}
 
-          {onOpenDebitNote && (
-            <button
-              type="button"
-              onClick={onOpenDebitNote}
-              className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-blue-200 border border-blue-500/30 font-bold text-xs py-1.5 px-3 rounded-xl transition-colors cursor-pointer"
-              title="Lập Debit Note (Giấy Báo Nợ) gửi khách hàng kèm mã VietQR"
-            >
-              <Receipt className="w-3.5 h-3.5 text-blue-400" />
-              <span>Tạo Debit Note Đòi Nợ (VietQR)</span>
-            </button>
+          {(onOpenDebitNote || onOpenStatementOfAccount) && (
+            <div className={`grid gap-1.5 ${onOpenDebitNote && onOpenStatementOfAccount ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {onOpenDebitNote && (
+                <button
+                  type="button"
+                  onClick={onOpenDebitNote}
+                  className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-blue-200 border border-blue-500/30 font-bold text-xs py-1.5 px-2.5 rounded-xl transition-colors cursor-pointer"
+                  title="Lập Debit Note (Giấy Báo Nợ) gửi khách hàng kèm mã VietQR"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <span className="truncate">Debit Note</span>
+                </button>
+              )}
+              {onOpenStatementOfAccount && (
+                <button
+                  type="button"
+                  onClick={onOpenStatementOfAccount}
+                  className="press-physics-subtle w-full flex items-center justify-center space-x-1.5 bg-[#16233F] hover:bg-[#1D2D50] text-teal-200 border border-teal-500/35 font-bold text-xs py-1.5 px-2.5 rounded-xl transition-colors cursor-pointer"
+                  title="Xem Bảng đối chiếu công nợ (Statement of Account - SOA) của khách hàng hiện tại"
+                >
+                  <FileText className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                  <span className="truncate">Công Nợ SOA</span>
+                </button>
+              )}
+            </div>
           )}
 
           {/* Quick Preview & Export buttons */}

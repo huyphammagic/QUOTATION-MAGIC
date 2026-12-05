@@ -702,3 +702,10 @@ export function findCachedShipmentsByQuote(
   });
   return results;
 }
+
+export function getAllCachedShipments(): ShipmentRecord[] {
+  return Array.from(shipmentMemoryCache.values()).sort((a, b) =>
+    (b.createdAt || '').localeCompare(a.createdAt || '')
+  );
+}
+
