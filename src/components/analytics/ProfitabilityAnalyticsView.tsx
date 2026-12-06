@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ProfitabilityItem, AnalyticsLanguage, UserRole, ROLE_PERMISSIONS } from '../../types/analytics';
+import { ShipmentDisbursementService } from '../../services/shipment/shipmentDisbursementService';
 import { 
   ShieldAlert, 
   Lock, 
@@ -10,7 +11,10 @@ import {
   ArrowUpDown, 
   CheckCircle,
   TrendingDown,
-  Info
+  Info,
+  Building2,
+  User,
+  Wallet
 } from 'lucide-react';
 
 interface ProfitabilityAnalyticsViewProps {
@@ -28,6 +32,22 @@ export const ProfitabilityAnalyticsView: React.FC<ProfitabilityAnalyticsViewProp
   const [search, setSearch] = useState('');
   const [onlyLowMargin, setOnlyLowMargin] = useState(false);
   const [sortBy, setSortBy] = useState<'margin' | 'profit' | 'selling'>('profit');
+  const [fundingTick, setFundingTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setFundingTick((t) => t + 1);
+    window.addEventListener('shipment-disbursements-updated', bump);
+    window.addEventListener('cloud-vault-module-updated', bump);
+    return () => {
+      window.removeEventListener('shipment-disbursements-updated', bump);
+      window.removeEventListener('cloud-vault-module-updated', bump);
+    };
+  }, []);
+
+  const fundingSummary = useMemo(() => {
+    const all = ShipmentDisbursementService.getAllDisbursements();
+    return ShipmentDisbursementService.computeDisbursementSummary(all);
+  }, [fundingTick]);
 
   // RBAC Permission Check
   const permissions = ROLE_PERMISSIONS[userRole] || [];
@@ -166,6 +186,77 @@ export const ProfitabilityAnalyticsView: React.FC<ProfitabilityAnalyticsViewProp
         </div>
 
       </div>
+
+      {/* Company vs Personal Account Cash Flow & Internal Cost Reality Check */}
+      {fundingSummary.totalCount > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+              <Wallet className="w-4 h-4 text-violet-600" />
+              <span>
+                {isVi
+                  ? 'Kiểm Soát Nguồn Chi Thực Tế (TK Công Ty vs. TK Cá Nhân & Chi Phí Tự Chịu)'
+                  : 'Actual Disbursement Funding Control (Company vs Personal & Internal Costs)'}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-mono">
+              {fundingSummary.totalCount} {isVi ? 'bút toán đã ghi nhận' : 'recorded entries'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-sky-50/70 border border-sky-200">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-800">
+                <Building2 className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Đã chi từ TK Công Ty' : 'Company Account Spend'}</span>
+              </div>
+              <div className="mt-1 text-base font-bold font-mono tabular-nums text-slate-900">
+                {fundingSummary.companyFundedVnd.toLocaleString('vi-VN')} ₫
+              </div>
+              <div className="text-[11px] text-slate-500 font-mono">
+                {fundingSummary.companyFundedCount} khoản • VAT: {fundingSummary.vatInvoiceVnd.toLocaleString('vi-VN')} ₫
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-violet-50/70 border border-violet-200">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-violet-800">
+                <User className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Đã chi từ TK Cá Nhân' : 'Personal Account Spend'}</span>
+              </div>
+              <div className="mt-1 text-base font-bold font-mono tabular-nums text-slate-900">
+                {fundingSummary.personalFundedVnd.toLocaleString('vi-VN')} ₫
+              </div>
+              <div className="text-[11px] text-slate-500 font-mono">
+                {fundingSummary.personalFundedCount} khoản • Đã hoàn: {fundingSummary.reimbursedToPersonVnd.toLocaleString('vi-VN')} ₫
+              </div>
+            </div>
+
+            <div className={`p-3 rounded-lg border ${fundingSummary.pendingReimburseCount > 0 ? 'bg-rose-50/70 border-rose-200' : 'bg-emerald-50/60 border-emerald-200'}`}>
+              <div className={`text-[11px] font-semibold ${fundingSummary.pendingReimburseCount > 0 ? 'text-rose-800' : 'text-emerald-800'}`}>
+                {isVi ? 'Công Ty Chờ Hoàn Cá Nhân' : 'Pending Personal Reimburse'}
+              </div>
+              <div className={`mt-1 text-base font-bold font-mono tabular-nums ${fundingSummary.pendingReimburseCount > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                {fundingSummary.pendingReimburseVnd.toLocaleString('vi-VN')} ₫
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {fundingSummary.pendingReimburseCount} {isVi ? 'khoản chưa quyết toán' : 'pending items'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200">
+              <div className="text-[11px] font-semibold text-amber-800">
+                {isVi ? 'Chi Phí Nội Bộ Tự Chịu (Giảm Lãi Ròng)' : 'Internal Absorbed Costs'}
+              </div>
+              <div className="mt-1 text-base font-bold font-mono tabular-nums text-amber-900">
+                -{fundingSummary.internalAbsorbedVnd.toLocaleString('vi-VN')} ₫
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {fundingSummary.internalAbsorbedCount} {isVi ? 'khoản không thu lại khách' : 'non-billable items'}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Table Container */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">

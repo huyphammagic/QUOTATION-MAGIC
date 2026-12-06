@@ -55,6 +55,7 @@ interface ShipmentOperationalWorkspaceProps {
   onOpenCarrierInvoiceAudit?: (shipmentId?: string) => void;
   onOpenDebitNote?: (quote: QuoteData) => void;
   onOpenPaymentHub?: (quoteId: string) => void;
+  onOpenExpenseFundingHub?: () => void;
   currentUser?: { uid: string; displayName?: string; email?: string };
   activeLanguage?: 'vi' | 'en';
 }
@@ -81,6 +82,7 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
   onOpenCarrierInvoiceAudit,
   onOpenDebitNote,
   onOpenPaymentHub,
+  onOpenExpenseFundingHub,
   currentUser = { uid: 'user_default', displayName: 'Logistics Operator' },
   activeLanguage = 'vi',
 }) => {
@@ -309,6 +311,22 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
+          {onOpenExpenseFundingHub && (
+            <button
+              type="button"
+              onClick={onOpenExpenseFundingHub}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-violet-200 dark:border-violet-800/70 bg-violet-50/70 dark:bg-violet-950/40 text-violet-800 dark:text-violet-200 hover:bg-violet-100 dark:hover:bg-violet-900/60 text-xs font-semibold shadow-2xs transition-all cursor-pointer"
+            >
+              <Wallet className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <span>{activeLanguage === 'vi' ? 'Quỹ Chi: Công Ty / Cá Nhân' : 'Company & Personal Funds'}</span>
+              {workspaceDisbursementTotals.summary.pendingReimburseCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-rose-600 text-white text-[10px] font-bold">
+                  {workspaceDisbursementTotals.summary.pendingReimburseCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {onOpenCarrierInvoiceAudit && (
             <button
               type="button"
@@ -450,8 +468,12 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5 flex flex-wrap gap-x-3">
                     <span>Đã ứng: <strong className="text-slate-800 dark:text-slate-200">{workspaceDisbursementTotals.summary.totalDisbursedVnd.toLocaleString()} đ</strong></span>
+                    <span className="text-sky-700 dark:text-sky-400">TK Cty: <strong>{workspaceDisbursementTotals.summary.companyFundedVnd.toLocaleString()} đ</strong></span>
+                    <span className="text-violet-700 dark:text-violet-400">TK Cá nhân: <strong>{workspaceDisbursementTotals.summary.personalFundedVnd.toLocaleString()} đ</strong></span>
+                    {workspaceDisbursementTotals.summary.pendingReimburseCount > 0 && (
+                      <span className="text-rose-700 dark:text-rose-400">Chờ hoàn CN: <strong>{workspaceDisbursementTotals.summary.pendingReimburseVnd.toLocaleString()} đ</strong></span>
+                    )}
                     <span className="text-amber-700 dark:text-amber-300">Chưa D/N: <strong>{workspaceDisbursementTotals.summary.unbilledVnd.toLocaleString()} đ</strong></span>
-                    <span className="text-emerald-700 dark:text-emerald-400">Thu hồi: <strong>{workspaceDisbursementTotals.summary.recoveredVnd.toLocaleString()} đ</strong></span>
                   </div>
                 </div>
               </div>
@@ -1034,6 +1056,7 @@ export const ShipmentOperationalWorkspace: React.FC<ShipmentOperationalWorkspace
           onOpenCarrierInvoiceAudit={onOpenCarrierInvoiceAudit}
           onOpenDebitNote={onOpenDebitNote}
           onOpenPaymentHub={onOpenPaymentHub}
+          onOpenFundingHub={onOpenExpenseFundingHub}
           quotes={allQuotes}
           companyProfile={companyProfile}
           initialTab={detailInitialTab}

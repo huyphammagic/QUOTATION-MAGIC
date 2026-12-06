@@ -72,7 +72,9 @@ import {
   LayoutGrid,
   Zap,
   Briefcase,
-  ArrowUp
+  ArrowUp,
+  Landmark,
+  Banknote
 } from 'lucide-react';
 
 export interface SidebarProps {
@@ -141,6 +143,9 @@ export interface SidebarProps {
   onOpenRoutePresets?: () => void;
   onOpenCustomer360?: () => void;
   onOpenSmartSurcharge?: () => void;
+  onOpenExpenseFundingHub?: () => void;
+  onOpenPayrollStudio?: () => void;
+  pendingPersonalReimburseCount?: number;
   smartSurchargesCount?: number;
   dormantCustomersCount?: number;
   activeEngagementsCount?: number;
@@ -239,6 +244,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenRoutePresets,
   onOpenCustomer360,
   onOpenSmartSurcharge,
+  onOpenExpenseFundingHub,
+  onOpenPayrollStudio,
+  pendingPersonalReimburseCount = 0,
   smartSurchargesCount = 0,
   dormantCustomersCount = 3,
   activeEngagementsCount = 0,
@@ -770,6 +778,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isCore: true,
     },
     {
+      id: 'expense_funding_hub',
+      label: activeLang === 'vi' ? 'Quỹ Chi: Công Ty & Cá Nhân' : 'Company & Personal Funds',
+      icon: Landmark,
+      group: 'operations',
+      action: () => onOpenExpenseFundingHub && onOpenExpenseFundingHub(),
+      badge: pendingPersonalReimburseCount > 0 ? pendingPersonalReimburseCount : undefined,
+      badgeTone: pendingPersonalReimburseCount > 0 ? 'rose' : 'default',
+      isCore: true,
+    },
+    {
+      id: 'payroll_studio',
+      label: activeLang === 'vi' ? 'Bảng Lương Đa Kỳ & E-Payslip' : 'Payroll & E-Payslips',
+      icon: Banknote,
+      group: 'operations',
+      action: () => onOpenPayrollStudio && onOpenPayrollStudio(),
+      restricted: !canViewProfitability,
+      requiredRoleDesc: 'RBAC',
+      isCore: true,
+    },
+    {
       id: 'dem_det_port_radar',
       label: activeLang === 'vi' ? 'Bộ Tính DEM/DET & Cảng Biển' : 'DEM/DET & Port Risk Radar',
       icon: Anchor,
@@ -1144,7 +1172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         title: activeLang === 'vi' ? '3. Vận Hành & Điều Hành Lô Hàng' : '3. Operations & Control Tower',
         icon: Ship,
         items: allNavItems.filter(i => 
-          ['ops_control_tower', 'ops_shipments', 'dem_det_port_radar'].includes(i.id)
+          ['ops_control_tower', 'ops_shipments', 'expense_funding_hub', 'payroll_studio', 'dem_det_port_radar'].includes(i.id)
         ),
       },
       {

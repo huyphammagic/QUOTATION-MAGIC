@@ -22,16 +22,21 @@ import {
   registerDebitNoteSavedHook,
 } from '../debitNote/debitNoteService';
 import {
+  CompanyAccountBreakdownGroup,
   DisbursementAuditEntry,
   DisbursementCategory,
+  DisbursementFundingSource,
   DisbursementStatus,
   DisbursementSummaryMetrics,
+  ExpenseInvoiceDocType,
+  PersonalReimbursementQueueGroup,
+  PersonalReimbursementStatus,
   ShipmentDisbursementRecord,
 } from '../../types/shipmentDisbursement';
 import { loadCompanyProfile } from '../../utils/storage';
 
 const DISBURSEMENTS_COLLECTION = 'shipmentDisbursements';
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 
 // Prevent feedback loops when applying remote snapshots
 let isApplyingRemoteSnapshot = false;
@@ -177,6 +182,55 @@ function notifyDisbursementsUpdated(shipmentId?: string): void {
   }
 }
 
+export function resolveFundingSource(
+  r: Partial<ShipmentDisbursementRecord>
+): DisbursementFundingSource {
+  if (r.fundingSource === 'COMPANY_ACCOUNT' || r.fundingSource === 'PERSONAL_ACCOUNT') {
+    return r.fundingSource;
+  }
+  const adv = (r.advancedBy || '').toLowerCase();
+  if (
+    adv.includes('công ty') ||
+    adv.includes('cong ty') ||
+    adv.includes('company') ||
+    adv.includes('quỹ') ||
+    adv.includes('quy ') ||
+    adv.includes('vcb') ||
+    adv.includes('vietcombank') ||
+    adv.includes('acb') ||
+    adv.includes('techcombank') ||
+    adv.includes('bidv')
+  ) {
+    return 'COMPANY_ACCOUNT';
+  }
+  return 'PERSONAL_ACCOUNT';
+}
+
+export function resolveInvoiceDocType(
+  r: Partial<ShipmentDisbursementRecord>
+): ExpenseInvoiceDocType {
+  if (
+    r.invoiceDocType === 'VAT_INVOICE' ||
+    r.invoiceDocType === 'NON_VAT_RECEIPT' ||
+    r.invoiceDocType === 'NO_RECEIPT'
+  ) {
+    return r.invoiceDocType;
+  }
+  return (Number(r.vatRate) || 0) > 0 ? 'VAT_INVOICE' : 'NON_VAT_RECEIPT';
+}
+
+export function resolveReimbursementStatus(
+  r: Partial<ShipmentDisbursementRecord>
+): PersonalReimbursementStatus {
+  if (r.reimbursementStatus) {
+    return r.reimbursementStatus;
+  }
+  if (r.fundingSource === 'PERSONAL_ACCOUNT') {
+    return 'PENDING_REIMBURSE';
+  }
+  return 'NOT_APPLICABLE';
+}
+
 export const ShipmentDisbursementService = {
   /**
    * 0ms synchronous RAM read from Cloud Vault
@@ -263,13 +317,35 @@ export const ShipmentDisbursementService = {
       resolvedStatus = 'UNBILLED';
     }
 
+    const resolvedSource: DisbursementFundingSource =
+      draft.fundingSource || existing?.fundingSource || resolveFundingSource(draft);
+
+    let resolvedReimbStatus: PersonalReimbursementStatus;
+    if (resolvedSource === 'COMPANY_ACCOUNT') {
+      resolvedReimbStatus = 'NOT_APPLICABLE';
+    } else {
+      const candidate =
+        draft.reimbursementStatus || existing?.reimbursementStatus || 'PENDING_REIMBURSE';
+      resolvedReimbStatus = candidate === 'NOT_APPLICABLE' ? 'PENDING_REIMBURSE' : candidate;
+    }
+
+    const resolvedDocType: ExpenseInvoiceDocType =
+      draft.invoiceDocType ||
+      existing?.invoiceDocType ||
+      ((Number(draft.vatRate) || 0) > 0 ? 'VAT_INVOICE' : 'NON_VAT_RECEIPT');
+
+    const sourceTag =
+      resolvedSource === 'COMPANY_ACCOUNT'
+        ? `TK Công ty${draft.fundingAccountName ? `: ${draft.fundingAccountName}` : ''}`
+        : `TK Cá nhân${draft.payerPersonName || draft.advancedBy ? `: ${draft.payerPersonName || draft.advancedBy}` : ''}`;
+
     const auditEntry: DisbursementAuditEntry = {
       at: nowIso,
       by: actorName,
       action: existing ? 'UPDATED' : 'CREATED',
       detail: existing
-        ? `Cập nhật chi phí "${draft.title}" (${calculated.totalAmount.toLocaleString()} ${draft.currency})`
-        : `Ghi nhận chi hộ "${draft.title}" (${calculated.totalAmount.toLocaleString()} ${draft.currency})`,
+        ? `Cập nhật chi phí "${draft.title}" (${calculated.totalAmount.toLocaleString()} ${draft.currency} • ${sourceTag})`
+        : `Ghi nhận chi phí "${draft.title}" (${calculated.totalAmount.toLocaleString()} ${draft.currency} • ${sourceTag})`,
     };
 
     const nextRecord: ShipmentDisbursementRecord = {
@@ -278,6 +354,42 @@ export const ShipmentDisbursementService = {
       ...calculated,
       id: existing?.id || draft.id || `disb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       schemaVersion: CURRENT_SCHEMA_VERSION,
+      expenseScope: draft.expenseScope || existing?.expenseScope || 'SHIPMENT',
+      fundingSource: resolvedSource,
+      fundingAccountName:
+        resolvedSource === 'COMPANY_ACCOUNT'
+          ? (draft.fundingAccountName || existing?.fundingAccountName || 'Tài khoản Công ty').trim()
+          : undefined,
+      fundingAccountNumber:
+        resolvedSource === 'COMPANY_ACCOUNT'
+          ? (draft.fundingAccountNumber ?? existing?.fundingAccountNumber)?.trim() || undefined
+          : undefined,
+      payerPersonName:
+        resolvedSource === 'PERSONAL_ACCOUNT'
+          ? (draft.payerPersonName || draft.advancedBy || existing?.payerPersonName || actorName).trim()
+          : undefined,
+      personalBankInfo:
+        resolvedSource === 'PERSONAL_ACCOUNT'
+          ? (draft.personalBankInfo ?? existing?.personalBankInfo)?.trim() || undefined
+          : undefined,
+      invoiceDocType: resolvedDocType,
+      reimbursementStatus: resolvedReimbStatus,
+      reimbursedAt:
+        resolvedReimbStatus === 'REIMBURSED' || resolvedReimbStatus === 'OFFSET_ADVANCE'
+          ? draft.reimbursedAt || existing?.reimbursedAt || nowIso.split('T')[0]
+          : undefined,
+      reimbursementRef:
+        resolvedReimbStatus === 'REIMBURSED' || resolvedReimbStatus === 'OFFSET_ADVANCE'
+          ? draft.reimbursementRef ?? existing?.reimbursementRef
+          : undefined,
+      reimbursedFromAccount:
+        resolvedReimbStatus === 'REIMBURSED' || resolvedReimbStatus === 'OFFSET_ADVANCE'
+          ? draft.reimbursedFromAccount ?? existing?.reimbursedFromAccount
+          : undefined,
+      reimbursedBy:
+        resolvedReimbStatus === 'REIMBURSED' || resolvedReimbStatus === 'OFFSET_ADVANCE'
+          ? draft.reimbursedBy || existing?.reimbursedBy || actorName
+          : undefined,
       status: resolvedStatus,
       auditTrail: [auditEntry, ...(existing?.auditTrail || draft.auditTrail || [])].slice(0, 30),
       createdBy: existing?.createdBy || draft.createdBy || actorName,
@@ -735,7 +847,244 @@ export const ShipmentDisbursementService = {
   },
 
   /**
-   * Part 4: Compute KPI totals + overdue / unbilled-after-delivery alerts
+   * Batch reimburse personal account expenses from a Company bank/cash account
+   */
+  markPersonalExpensesReimbursed(
+    ids: string[],
+    details: {
+      reimbursedAt?: string;
+      reimbursementRef?: string;
+      reimbursedFromAccount?: string;
+      status?: 'REIMBURSED' | 'OFFSET_ADVANCE';
+      note?: string;
+    },
+    actorName = 'Kế toán'
+  ): ShipmentDisbursementRecord[] {
+    if (!ids || ids.length === 0) return [];
+    const list = readAllRaw();
+    const idSet = new Set(ids);
+    const nowIso = new Date().toISOString();
+    const paidDate = details.reimbursedAt || nowIso.split('T')[0];
+    const targetStatus: PersonalReimbursementStatus = details.status || 'REIMBURSED';
+    const updatedItems: ShipmentDisbursementRecord[] = [];
+
+    const nextList = list.map((r) => {
+      if (!r || r._deleted || !idSet.has(r.id)) return r;
+      const actionLabel =
+        targetStatus === 'OFFSET_ADVANCE'
+          ? 'Cấn trừ tạm ứng cá nhân'
+          : `Công ty đã hoàn trả tiền cho cá nhân${details.reimbursedFromAccount ? ` từ ${details.reimbursedFromAccount}` : ''}`;
+      const refText = details.reimbursementRef ? ` • UNC/Ref: ${details.reimbursementRef}` : '';
+      const entry: DisbursementAuditEntry = {
+        at: nowIso,
+        by: actorName,
+        action: 'REIMBURSED',
+        detail: `${actionLabel}${refText}${details.note ? ` • ${details.note}` : ''}`,
+      };
+      const updated: ShipmentDisbursementRecord = {
+        ...r,
+        fundingSource: 'PERSONAL_ACCOUNT',
+        reimbursementStatus: targetStatus,
+        reimbursedAt: paidDate,
+        reimbursementRef: details.reimbursementRef?.trim() || r.reimbursementRef,
+        reimbursedFromAccount:
+          details.reimbursedFromAccount?.trim() || r.reimbursedFromAccount || 'Tài khoản Công ty',
+        reimbursedBy: actorName,
+        updatedAt: nowIso,
+        auditTrail: [entry, ...(r.auditTrail || [])].slice(0, 30),
+      };
+      updatedItems.push(updated);
+      syncDisbursementToFirestore(updated).catch(() => {});
+      return updated;
+    });
+
+    if (updatedItems.length > 0) {
+      writeAllRaw(nextList);
+      notifyDisbursementsUpdated();
+    }
+    return updatedItems;
+  },
+
+  /**
+   * Returns distinct Company bank / cash account options from CompanyProfile + historical entries
+   */
+  getCompanyBankOptions(companyProfile?: CompanyProfile): { name: string; accountNumber?: string }[] {
+    const options: { name: string; accountNumber?: string }[] = [];
+    const seen = new Set<string>();
+
+    const addOption = (name?: string, accountNumber?: string) => {
+      const cleanName = (name || '').trim();
+      if (!cleanName) return;
+      const key = cleanName.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      options.push({ name: cleanName, accountNumber: accountNumber?.trim() || undefined });
+    };
+
+    if (companyProfile?.bankName) {
+      addOption(`${companyProfile.bankName} (TK Công ty)`, companyProfile.bankAccountNo);
+    }
+    if (DEFAULT_DEBIT_NOTE_BANKS?.vnd?.bankName) {
+      addOption(
+        `${DEFAULT_DEBIT_NOTE_BANKS.vnd.bankName} (VND)`,
+        DEFAULT_DEBIT_NOTE_BANKS.vnd.accountNumber
+      );
+    }
+    if (DEFAULT_DEBIT_NOTE_BANKS?.usd?.bankName) {
+      addOption(
+        `${DEFAULT_DEBIT_NOTE_BANKS.usd.bankName} (USD)`,
+        DEFAULT_DEBIT_NOTE_BANKS.usd.accountNumber
+      );
+    }
+
+    addOption('Vietcombank Công ty');
+    addOption('ACB Công ty');
+    addOption('Techcombank Công ty');
+    addOption('Quỹ Tiền Mặt Công Ty (Petty Cash)');
+
+    const all = this.getAllDisbursements();
+    for (const r of all) {
+      if (r.fundingSource === 'COMPANY_ACCOUNT' && r.fundingAccountName) {
+        addOption(r.fundingAccountName, r.fundingAccountNumber);
+      }
+      if (r.reimbursedFromAccount) {
+        addOption(r.reimbursedFromAccount);
+      }
+    }
+
+    return options;
+  },
+
+  /**
+   * Groups all Personal-Account disbursements/expenses by individual for Reimbursement Queue
+   */
+  getPersonalReimbursementQueue(
+    records?: ShipmentDisbursementRecord[]
+  ): PersonalReimbursementQueueGroup[] {
+    const sourceList = records || this.getAllDisbursements();
+    const groups = new Map<string, PersonalReimbursementQueueGroup>();
+
+    for (const r of sourceList) {
+      if (!r || r._deleted) continue;
+      if (resolveFundingSource(r) !== 'PERSONAL_ACCOUNT') continue;
+
+      const payerName = (r.payerPersonName || r.advancedBy || 'Cá nhân khác').trim();
+      const key = payerName.toLowerCase();
+      const vnd = Number(r.totalVndEquivalent) || 0;
+      const usd = Number(r.totalUsdEquivalent) || 0;
+      const reimbStatus = resolveReimbursementStatus(r);
+
+      let g = groups.get(key);
+      if (!g) {
+        g = {
+          payerName,
+          personalBankInfo: r.personalBankInfo || '',
+          totalSpentVnd: 0,
+          totalSpentUsd: 0,
+          pendingVnd: 0,
+          pendingUsd: 0,
+          pendingCount: 0,
+          reimbursedVnd: 0,
+          reimbursedCount: 0,
+          items: [],
+        };
+        groups.set(key, g);
+      }
+
+      if (!g.personalBankInfo && r.personalBankInfo) {
+        g.personalBankInfo = r.personalBankInfo;
+      }
+
+      g.totalSpentVnd += vnd;
+      g.totalSpentUsd += usd;
+      if (reimbStatus === 'PENDING_REIMBURSE') {
+        g.pendingVnd += vnd;
+        g.pendingUsd += usd;
+        g.pendingCount++;
+      } else if (reimbStatus === 'REIMBURSED' || reimbStatus === 'OFFSET_ADVANCE') {
+        g.reimbursedVnd += vnd;
+        g.reimbursedCount++;
+      }
+      g.items.push(r);
+    }
+
+    return Array.from(groups.values())
+      .map((g) => ({
+        ...g,
+        totalSpentVnd: Math.round(g.totalSpentVnd),
+        totalSpentUsd: Math.round(g.totalSpentUsd * 100) / 100,
+        pendingVnd: Math.round(g.pendingVnd),
+        pendingUsd: Math.round(g.pendingUsd * 100) / 100,
+        reimbursedVnd: Math.round(g.reimbursedVnd),
+      }))
+      .sort((a, b) => b.pendingVnd - a.pendingVnd || b.totalSpentVnd - a.totalSpentVnd);
+  },
+
+  /**
+   * Groups all Company-Account disbursements/expenses by bank account / petty cash
+   */
+  getCompanyAccountBreakdown(
+    records?: ShipmentDisbursementRecord[]
+  ): CompanyAccountBreakdownGroup[] {
+    const sourceList = records || this.getAllDisbursements();
+    const groups = new Map<string, CompanyAccountBreakdownGroup>();
+
+    for (const r of sourceList) {
+      if (!r || r._deleted) continue;
+      if (resolveFundingSource(r) !== 'COMPANY_ACCOUNT') continue;
+
+      const accountName = (
+        r.fundingAccountName ||
+        r.advancedBy ||
+        'Tài khoản Công ty (Mặc định)'
+      ).trim();
+      const key = accountName.toLowerCase();
+      const vnd = Number(r.totalVndEquivalent) || 0;
+      const usd = Number(r.totalUsdEquivalent) || 0;
+      const docType = resolveInvoiceDocType(r);
+
+      let g = groups.get(key);
+      if (!g) {
+        g = {
+          accountName,
+          accountNumber: r.fundingAccountNumber || '',
+          totalSpentVnd: 0,
+          totalSpentUsd: 0,
+          vatInvoiceVnd: 0,
+          nonVatVnd: 0,
+          itemCount: 0,
+          items: [],
+        };
+        groups.set(key, g);
+      }
+
+      if (!g.accountNumber && r.fundingAccountNumber) {
+        g.accountNumber = r.fundingAccountNumber;
+      }
+      g.totalSpentVnd += vnd;
+      g.totalSpentUsd += usd;
+      if (docType === 'VAT_INVOICE') {
+        g.vatInvoiceVnd += vnd;
+      } else {
+        g.nonVatVnd += vnd;
+      }
+      g.itemCount++;
+      g.items.push(r);
+    }
+
+    return Array.from(groups.values())
+      .map((g) => ({
+        ...g,
+        totalSpentVnd: Math.round(g.totalSpentVnd),
+        totalSpentUsd: Math.round(g.totalSpentUsd * 100) / 100,
+        vatInvoiceVnd: Math.round(g.vatInvoiceVnd),
+        nonVatVnd: Math.round(g.nonVatVnd),
+      }))
+      .sort((a, b) => b.totalSpentVnd - a.totalSpentVnd);
+  },
+
+  /**
+   * Part 4: Compute KPI totals + funding source breakdown + overdue / unbilled alerts
    */
   computeDisbursementSummary(
     records: ShipmentDisbursementRecord[],
@@ -761,10 +1110,58 @@ export const ShipmentDisbursementService = {
     let internalAbsorbedVnd = 0;
     let internalAbsorbedUsd = 0;
 
+    // Funding source & Tax invoice breakdown
+    let companyFundedVnd = 0;
+    let companyFundedUsd = 0;
+    let companyFundedCount = 0;
+    let personalFundedVnd = 0;
+    let personalFundedUsd = 0;
+    let personalFundedCount = 0;
+    let pendingReimburseVnd = 0;
+    let pendingReimburseUsd = 0;
+    let pendingReimburseCount = 0;
+    let reimbursedToPersonVnd = 0;
+    let reimbursedToPersonCount = 0;
+    let vatInvoiceVnd = 0;
+    let vatInvoiceCount = 0;
+    let nonVatVnd = 0;
+    let nonVatCount = 0;
+
     for (const r of records) {
       if (!r || r._deleted) continue;
       const vnd = Number(r.totalVndEquivalent) || 0;
       const usd = Number(r.totalUsdEquivalent) || 0;
+
+      // Funding Source tally (includes both reimbursable advances and internal expenses)
+      const source = resolveFundingSource(r);
+      if (source === 'COMPANY_ACCOUNT') {
+        companyFundedCount++;
+        companyFundedVnd += vnd;
+        companyFundedUsd += usd;
+      } else {
+        personalFundedCount++;
+        personalFundedVnd += vnd;
+        personalFundedUsd += usd;
+
+        const reimbStatus = resolveReimbursementStatus(r);
+        if (reimbStatus === 'PENDING_REIMBURSE') {
+          pendingReimburseCount++;
+          pendingReimburseVnd += vnd;
+          pendingReimburseUsd += usd;
+        } else if (reimbStatus === 'REIMBURSED' || reimbStatus === 'OFFSET_ADVANCE') {
+          reimbursedToPersonCount++;
+          reimbursedToPersonVnd += vnd;
+        }
+      }
+
+      const docType = resolveInvoiceDocType(r);
+      if (docType === 'VAT_INVOICE') {
+        vatInvoiceCount++;
+        vatInvoiceVnd += vnd;
+      } else {
+        nonVatCount++;
+        nonVatVnd += vnd;
+      }
 
       if (!r.isReimbursable || r.status === 'INTERNAL_ABSORBED') {
         internalAbsorbedCount++;
@@ -823,6 +1220,15 @@ export const ShipmentDisbursementService = {
       alertReasonsEn.push(`${overdueCount} advance(s) passed expected recovery date.`);
     }
 
+    if (pendingReimburseCount > 0) {
+      alertReasonsVi.push(
+        `Có ${pendingReimburseCount} khoản chi bằng Tài khoản Cá nhân (${Math.round(pendingReimburseVnd).toLocaleString()} VND) đang chờ công ty hoàn ứng lại.`
+      );
+      alertReasonsEn.push(
+        `${pendingReimburseCount} personal-account expense(s) (${Math.round(pendingReimburseVnd).toLocaleString()} VND) awaiting company reimbursement.`
+      );
+    }
+
     return {
       totalCount: reimbursableCount + internalAbsorbedCount,
       reimbursableCount,
@@ -841,6 +1247,21 @@ export const ShipmentDisbursementService = {
       recoveredUsd: Math.round(recoveredUsd * 100) / 100,
       internalAbsorbedVnd: Math.round(internalAbsorbedVnd),
       internalAbsorbedUsd: Math.round(internalAbsorbedUsd * 100) / 100,
+      companyFundedVnd: Math.round(companyFundedVnd),
+      companyFundedUsd: Math.round(companyFundedUsd * 100) / 100,
+      companyFundedCount,
+      personalFundedVnd: Math.round(personalFundedVnd),
+      personalFundedUsd: Math.round(personalFundedUsd * 100) / 100,
+      personalFundedCount,
+      pendingReimburseVnd: Math.round(pendingReimburseVnd),
+      pendingReimburseUsd: Math.round(pendingReimburseUsd * 100) / 100,
+      pendingReimburseCount,
+      reimbursedToPersonVnd: Math.round(reimbursedToPersonVnd),
+      reimbursedToPersonCount,
+      vatInvoiceVnd: Math.round(vatInvoiceVnd),
+      vatInvoiceCount,
+      nonVatVnd: Math.round(nonVatVnd),
+      nonVatCount,
       needsAttentionAlert: alertReasonsVi.length > 0,
       alertReasonsVi,
       alertReasonsEn,
@@ -885,7 +1306,7 @@ export const ShipmentDisbursementService = {
     if (!db) return () => {};
 
     try {
-      const q = query(collection(db, DISBURSEMENTS_COLLECTION), limit(250));
+      const q = query(collection(db, DISBURSEMENTS_COLLECTION), limit(500));
       const unsubscribe = onSnapshot(
         q,
         (snap) => {

@@ -48,7 +48,10 @@ import {
   Sparkles,
   Wallet,
   CreditCard,
-  ShieldCheck
+  ShieldCheck,
+  Building2,
+  User,
+  Landmark
 } from 'lucide-react';
 import { RouteParticleBeamMap } from './simulation/RouteParticleBeamMap';
 import { ContainerCargoSimulator } from './simulation/ContainerCargoSimulator';
@@ -68,6 +71,7 @@ interface ShipmentDetailModalProps {
   onOpenCarrierInvoiceAudit?: (shipmentId: string) => void;
   onOpenDebitNote?: (quote: QuoteData) => void;
   onOpenPaymentHub?: (quoteId: string) => void;
+  onOpenFundingHub?: () => void;
   quotes?: QuoteData[];
   companyProfile?: CompanyProfile;
   initialTab?: TabType;
@@ -100,6 +104,7 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
   onOpenCarrierInvoiceAudit,
   onOpenDebitNote,
   onOpenPaymentHub,
+  onOpenFundingHub,
   quotes = [],
   companyProfile,
   initialTab = 'overview',
@@ -1090,6 +1095,7 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                   currentUser={currentUser}
                   activeLanguage={activeLanguage}
                   onOpenDebitNote={onOpenDebitNote}
+                  onOpenFundingHub={onOpenFundingHub}
                   onDisbursementsChanged={() => {
                     setDisbursementTick(t => t + 1);
                     setPaymentTick(t => t + 1);
@@ -1208,6 +1214,102 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                   }
                 </div>
               )}
+              {/* Part 4: Company vs Personal Account Funding Breakdown & Net Profit Impact */}
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Landmark className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {activeLanguage === 'vi'
+                        ? 'Đối Chiếu Nguồn Chi & Lãi Thực Tế Lô Hàng (TK Công Ty vs. TK Cá Nhân)'
+                        : 'Shipment Funding Breakdown & Net Profit Impact'}
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFinancialSubTab('disbursements')}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      {activeLanguage === 'vi' ? 'Xem chi tiết chi hộ →' : 'View Disbursements →'}
+                    </button>
+                    {onOpenFundingHub && (
+                      <button
+                        type="button"
+                        onClick={onOpenFundingHub}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-blue-600 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {activeLanguage === 'vi' ? 'Mở Sổ Quỹ TK Cty & Cá Nhân' : 'Open Funding Hub'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>{activeLanguage === 'vi' ? 'Chi từ TK Công Ty' : 'Company Account'}</span>
+                    </div>
+                    <div className="mt-1 text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      {disbursementSummary.companyFundedVnd.toLocaleString('vi-VN')} đ
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {disbursementSummary.companyFundedCount} khoản • VAT: {disbursementSummary.vatInvoiceVnd.toLocaleString('vi-VN')} đ
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-900/60">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-violet-800 dark:text-violet-300">
+                      <User className="w-3.5 h-3.5" />
+                      <span>{activeLanguage === 'vi' ? 'Chi từ TK Cá Nhân' : 'Personal Account'}</span>
+                    </div>
+                    <div className="mt-1 text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      {disbursementSummary.personalFundedVnd.toLocaleString('vi-VN')} đ
+                    </div>
+                    <div className="text-[10px] font-mono text-rose-700 dark:text-rose-300">
+                      {disbursementSummary.pendingReimburseCount > 0
+                        ? `Chờ hoàn cá nhân: ${disbursementSummary.pendingReimburseVnd.toLocaleString('vi-VN')} đ`
+                        : `Đã hoàn ứng sạch (${disbursementSummary.personalFundedCount} khoản)`}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60">
+                    <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                      {activeLanguage === 'vi' ? 'Chi Phí Nội Bộ Tự Chịu' : 'Internal Absorbed Cost'}
+                    </div>
+                    <div className="mt-1 text-sm font-bold font-mono tabular-nums text-amber-900 dark:text-amber-200">
+                      -{disbursementSummary.internalAbsorbedVnd.toLocaleString('vi-VN')} đ
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {disbursementSummary.internalAbsorbedCount} khoản không thu lại khách
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70">
+                    <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                      {activeLanguage === 'vi' ? 'Lãi Ròng Ước Tính Sau Chi Nội Bộ' : 'Estimated Net Profit'}
+                    </div>
+                    {(() => {
+                      const exRate = currentShipment.quotationSnapshot?.exchangeRate || 25400;
+                      const grossVnd = Math.round((currentShipment.quotationSnapshot?.profitUsd || 0) * exRate);
+                      const netVnd = grossVnd - disbursementSummary.internalAbsorbedVnd;
+                      return (
+                        <>
+                          <div className={`mt-1 text-sm font-bold font-mono tabular-nums ${netVnd >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                            {netVnd.toLocaleString('vi-VN')} đ
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {currentShipment.quotationSnapshot
+                              ? `Lãi gộp BG: ${grossVnd.toLocaleString('vi-VN')} đ`
+                              : 'Lô chưa gắn snapshot báo giá'}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              </div>
                 </>
               )}
             </div>

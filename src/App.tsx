@@ -168,6 +168,8 @@ const FreightRateBenchmarkingModal = lazyWithRetry(() => import('./components/pr
 const DebitNoteModal = lazyWithRetry(() => import('./components/debitNote/DebitNoteModal').then(m => ({ default: m.DebitNoteModal })), 'DebitNoteModal');
 const DebitNoteManagementModal = lazyWithRetry(() => import('./components/debitNote/DebitNoteManagementModal').then(m => ({ default: m.DebitNoteManagementModal })), 'DebitNoteManagementModal');
 const StatementOfAccountModal = lazyWithRetry(() => import('./components/soa/StatementOfAccountModal').then(m => ({ default: m.StatementOfAccountModal })), 'StatementOfAccountModal');
+const ExpenseFundingHubModal = lazyWithRetry(() => import('./components/expense/ExpenseFundingHubModal').then(m => ({ default: m.ExpenseFundingHubModal })), 'ExpenseFundingHubModal');
+const PayrollStudioModal = lazyWithRetry(() => import('./components/payroll/PayrollStudioModal').then(m => ({ default: m.PayrollStudioModal })), 'PayrollStudioModal');
 const MultiOptionQuoteModal = lazyWithRetry(() => import('./components/pricing/MultiOptionQuoteModal').then(m => ({ default: m.MultiOptionQuoteModal })), 'MultiOptionQuoteModal');
 const RoutePresetModal = lazyWithRetry(() => import('./components/routePreset/RoutePresetModal').then(m => ({ default: m.RoutePresetModal })), 'RoutePresetModal');
 const HistoricalRateAdvisorModal = lazyWithRetry(() => import('./components/pricing/HistoricalRateAdvisorModal').then(m => ({ default: m.HistoricalRateAdvisorModal })), 'HistoricalRateAdvisorModal');
@@ -183,6 +185,7 @@ import { GoldenBurstCelebration, DealCelebrationData } from './components/common
 
 import { getShipments } from './services/shipment/shipmentService';
 import { ShipmentRecord } from './types/shipment';
+import { ShipmentDisbursementService } from './services/shipment/shipmentDisbursementService';
 import { getExceptions } from './services/exception/exceptionService';
 import { getDeadlineMetrics } from './services/deadline/deadlineService';
 
@@ -619,6 +622,39 @@ export default function App() {
   const [isSoaModalOpen, setIsSoaModalOpen] = useState(false);
   const [soaCustomerName, setSoaCustomerName] = useState<string | undefined>(undefined);
 
+  // Company vs Personal Account Expense & Reimbursement Hub
+  const [isExpenseFundingHubOpen, setIsExpenseFundingHubOpen] = useState(false);
+  const [isPayrollStudioOpen, setIsPayrollStudioOpen] = useState(false);
+  const [pendingPersonalReimburseCount, setPendingPersonalReimburseCount] = useState<number>(() => {
+    try {
+      const all = ShipmentDisbursementService.getAllDisbursements();
+      return ShipmentDisbursementService.computeDisbursementSummary(all).pendingReimburseCount;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    const refreshPendingCount = () => {
+      try {
+        const all = ShipmentDisbursementService.getAllDisbursements();
+        setPendingPersonalReimburseCount(
+          ShipmentDisbursementService.computeDisbursementSummary(all).pendingReimburseCount
+        );
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('shipment-disbursements-updated', refreshPendingCount);
+    window.addEventListener('cloud-vault-module-updated', refreshPendingCount);
+    window.addEventListener('cloud-vault-hydrated', refreshPendingCount);
+    return () => {
+      window.removeEventListener('shipment-disbursements-updated', refreshPendingCount);
+      window.removeEventListener('cloud-vault-module-updated', refreshPendingCount);
+      window.removeEventListener('cloud-vault-hydrated', refreshPendingCount);
+    };
+  }, []);
+
   const handleOpenDebitNoteForQuote = (targetQ?: QuoteData) => {
     const q = targetQ || quote;
     setDebitNoteTargetQuote(q);
@@ -880,6 +916,8 @@ export default function App() {
     setIsDebitNoteModalOpen(false);
     setIsDebitNoteManagementModalOpen(false);
     setIsSoaModalOpen(false);
+    setIsExpenseFundingHubOpen(false);
+    setIsPayrollStudioOpen(false);
     setIsMultiOptionQuoteModalOpen(false);
     setIsCustomer360Open(false);
     setIsAuthModalOpen(false);
@@ -1218,6 +1256,12 @@ export default function App() {
       case 'ops_shipments':
       case 'ops_shipment_detail':
         setIsShipmentWorkspaceOpen(true);
+        break;
+      case 'expense_funding_hub':
+        setIsExpenseFundingHubOpen(true);
+        break;
+      case 'payroll_studio':
+        setIsPayrollStudioOpen(true);
         break;
       case 'sys_profile':
         handleOpenCompanyProfile('profile');
@@ -3166,6 +3210,9 @@ export default function App() {
           onOpenControlTower={() => navigateToRoute('ops_control_tower')}
           onOpenActionCenter={() => navigateToRoute('ops_action_center')}
           onOpenShipmentWorkspace={() => navigateToRoute('ops_shipments')}
+          onOpenExpenseFundingHub={() => navigateToRoute('expense_funding_hub')}
+          onOpenPayrollStudio={() => navigateToRoute('payroll_studio')}
+          pendingPersonalReimburseCount={pendingPersonalReimburseCount}
           shipmentsCount={shipmentsCount}
           exceptionsCount={exceptionsCount}
           deadlinesCount={deadlinesCount}
@@ -4374,6 +4421,7 @@ export default function App() {
                 }}
                 onOpenDebitNote={(targetQ) => handleOpenDebitNoteForQuote(targetQ)}
                 onOpenPaymentHub={(qId) => handleOpenPaymentHub(qId)}
+                onOpenExpenseFundingHub={() => setIsExpenseFundingHubOpen(true)}
                 currentUser={{
                   uid: 'user_operator',
                   displayName: company.salesRepName || 'Logistics Operator',
@@ -4994,6 +5042,46 @@ export default function App() {
               const foundQ = savedQuotes.find(q => q.id) || quote;
               handleOpenDebitNoteForQuote(foundQ);
             }}
+          />
+        </Suspense>
+      )}
+
+      {/* Company vs Personal Account Expense & Reimbursement Hub Modal */}
+      {isExpenseFundingHubOpen && (
+        <Suspense fallback={null}>
+          <ExpenseFundingHubModal
+            isOpen={isExpenseFundingHubOpen}
+            onClose={() => setIsExpenseFundingHubOpen(false)}
+            companyProfile={company}
+            currentUser={{
+              uid: 'user_operator',
+              displayName: company.salesRepName || 'Logistics Operator',
+              email: company.salesRepEmail || 'ops@logistics.vn',
+            }}
+            activeLanguage={appLanguage}
+            onOpenShipment={() => {
+              setIsExpenseFundingHubOpen(false);
+              navigateToRoute('ops_shipments');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Multi-Period Payroll & E-Payslip Studio Modal */}
+      {isPayrollStudioOpen && (
+        <Suspense fallback={null}>
+          <PayrollStudioModal
+            isOpen={isPayrollStudioOpen}
+            onClose={() => setIsPayrollStudioOpen(false)}
+            quotes={savedQuotes}
+            companyProfile={company}
+            userRole={appUserRole}
+            currentUser={{
+              uid: 'user_operator',
+              displayName: company.salesRepName || 'Kế toán / Quản trị',
+              email: company.salesRepEmail || 'ops@logistics.vn',
+            }}
+            activeLanguage={appLanguage}
           />
         </Suspense>
       )}

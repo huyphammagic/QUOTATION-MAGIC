@@ -111,6 +111,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /employeePayrollProfiles/{docId} {
+      allow read: if true;
+      allow create, update: if isRealDataRecord();
+      allow delete: if false;
+    }
+
+    match /payrollRuns/{docId} {
+      allow read: if true;
+      allow create, update: if isRealDataRecord();
+      allow delete: if false;
+    }
+
     // Fallback for auxiliary workspace collections (still rejects synthetic records on write)
     match /{document=**} {
       allow read: if true;

@@ -574,6 +574,27 @@ export const APP_ROUTES: Record<AppRouteId, RouteDefinition> = {
     descriptionVi: 'Không gian điều hành lô hàng, theo dõi tiến độ container, mốc vận hành và chứng từ',
     descriptionEn: 'Operational shipment workspace, container tracking, milestones and document flows',
   },
+  expense_funding_hub: {
+    id: 'expense_funding_hub',
+    path: '/operations/expense-funding',
+    hash: '#expense-funding',
+    titleVi: 'Quỹ Chi: Tài Khoản Công Ty & Cá Nhân',
+    titleEn: 'Company & Personal Account Expense Hub',
+    group: 'operations',
+    descriptionVi: 'Quản lý tập trung chi phí từ Tài khoản Công ty vs Tài khoản Cá nhân, hóa đơn VAT đầu vào và duyệt hoàn ứng hàng loạt',
+    descriptionEn: 'Centralized ledger for Company vs Personal account expenses, VAT receipts, and batch reimbursement',
+  },
+  payroll_studio: {
+    id: 'payroll_studio',
+    path: '/operations/payroll',
+    hash: '#payroll',
+    titleVi: 'Bảng Lương Đa Kỳ & E-Payslip',
+    titleEn: 'Multi-Period Payroll & E-Payslip Studio',
+    group: 'operations',
+    requiredPermission: 'profitability.view',
+    descriptionVi: 'Tính lương theo Ngày / Tuần / Tháng / Quý, tự động kéo Hoa hồng Sales, Thưởng lô OPS, Hoàn ứng TK Cá nhân & xuất Phiếu lương VietQR',
+    descriptionEn: 'Daily/Weekly/Monthly/Quarterly payroll engine with auto-pulled Sales commissions, OPS shipment bonuses, personal reimbursement settlement & VietQR E-Payslips',
+  },
   carrier_invoice_audit: {
     id: 'carrier_invoice_audit',
     path: '/operations/carrier-invoice-audit',
@@ -875,6 +896,12 @@ export function parseRouteFromUrl(pathname: string, hash: string): {
   if (cleanHash === '#tables/shipments' || cleanPath === '/tables/shipments') {
     return { routeId: 'ops_shipments', isFullscreen };
   }
+  if (cleanHash === '#tables/expense-funding' || cleanPath === '/tables/expense-funding') {
+    return { routeId: 'expense_funding_hub', isFullscreen };
+  }
+  if (cleanHash === '#tables/payroll' || cleanPath === '/tables/payroll') {
+    return { routeId: 'payroll_studio', isFullscreen };
+  }
   if (cleanHash === '#tables/control-tower' || cleanPath === '/tables/control-tower') {
     return { routeId: 'ops_control_tower', isFullscreen };
   }
@@ -930,6 +957,12 @@ export function parseRouteFromUrl(pathname: string, hash: string): {
   }
   if (cleanHash === '#shipments' || cleanPath === '/shipments' || cleanHash === '#operations/shipments') {
     return { routeId: 'ops_shipments', isFullscreen };
+  }
+  if (cleanHash === '#expense-funding' || cleanPath === '/expense-funding' || cleanHash === '#operations/expense-funding') {
+    return { routeId: 'expense_funding_hub', isFullscreen };
+  }
+  if (cleanHash === '#payroll' || cleanPath === '/payroll' || cleanHash === '#operations/payroll') {
+    return { routeId: 'payroll_studio', isFullscreen };
   }
   if (cleanHash === '#payments' || cleanPath === '/payments') {
     return { routeId: 'quotation_payments', isFullscreen };

@@ -63,6 +63,8 @@ export type AppRouteId =
   | 'ops_action_center'
   | 'ops_shipments'
   | 'ops_shipment_detail'
+  | 'expense_funding_hub'
+  | 'payroll_studio'
   | 'carrier_invoice_audit'
   | 'ops_ocean'
   | 'ops_air'

@@ -15,10 +15,33 @@ export type DisbursementCategory =
   | 'LABOR_HANDLING'    // Bốc xếp, xe nâng, đóng gói phát sinh
   | 'OTHER';            // Chi hộ phát sinh khác
 
+export type DisbursementFundingSource = 'COMPANY_ACCOUNT' | 'PERSONAL_ACCOUNT';
+
+export type ExpenseInvoiceDocType =
+  | 'VAT_INVOICE'     // Có hóa đơn GTGT (VAT đầu vào cho công ty)
+  | 'NON_VAT_RECEIPT' // Biên lai / Phiếu thu / Giấy nộp tiền không VAT
+  | 'NO_RECEIPT';     // Chi nội bộ / không có chứng từ
+
+export type PersonalReimbursementStatus =
+  | 'NOT_APPLICABLE'    // Chi trực tiếp bằng TK công ty (không cần hoàn ứng cá nhân)
+  | 'PENDING_REIMBURSE' // Cá nhân đã chi — Công ty chưa hoàn trả tiền
+  | 'REIMBURSED'        // Công ty đã chuyển khoản / chi hoàn lại cho cá nhân
+  | 'OFFSET_ADVANCE';   // Đã quyết toán / cấn trừ vào tạm ứng nhân viên
+
+export type ExpenseScope = 'SHIPMENT' | 'GENERAL_OVERHEAD';
+
 export interface DisbursementAuditEntry {
   at: string;
   by: string;
-  action: 'CREATED' | 'UPDATED' | 'BILLED_TO_DN' | 'RECOVERED' | 'OFFSET' | 'REOPENED' | 'DELETED';
+  action:
+    | 'CREATED'
+    | 'UPDATED'
+    | 'BILLED_TO_DN'
+    | 'RECOVERED'
+    | 'OFFSET'
+    | 'REIMBURSED'
+    | 'REOPENED'
+    | 'DELETED';
   detail: string;
 }
 
@@ -26,6 +49,7 @@ export interface ShipmentDisbursementRecord {
   id: string;
   schemaVersion: number;
   companyId: string;
+  expenseScope?: ExpenseScope;    // 'SHIPMENT' (gắn lô hàng) | 'GENERAL_OVERHEAD' (chi vận hành chung)
   shipmentId: string;
   shipmentNumber: string;
   quotationId?: string;
@@ -54,13 +78,28 @@ export interface ShipmentDisbursementRecord {
   // Operational responsibility & proof
   disbursementDate: string;       // YYYY-MM-DD
   expectedRecoveryDate?: string;  // YYYY-MM-DD
-  advancedBy: string;             // Người tạm ứng: e.g. 'OPS Hiện trường', 'Sales', 'Quỹ công ty'
+  advancedBy: string;             // Người thực hiện / tạm ứng: e.g. 'OPS Hiện trường', 'Sales', 'Quỹ công ty'
   payeeName: string;              // Đơn vị nhận tiền: e.g. 'Chi cục HQ', 'Hãng tàu ONE', 'Cảng Cát Lái', 'Tài xế'
-  receiptRef: string;             // Số biên lai / Hóa đơn / Mã giao dịch / Số phiếu thu
+  receiptRef: string;             // Số biên lai / Hóa đơn / Mã giao dịch / Số phiếu thu / UNC
   attachmentNote?: string;        // Ghi chú chứng từ đính kèm (Zalo, Email, Drive...)
   notes?: string;
 
-  // Recovery & Debit Note link
+  // Funding Source (Company Bank/Cash vs Personal Account) & Tax Classification
+  fundingSource?: DisbursementFundingSource;
+  fundingAccountName?: string;    // Tên TK Công ty / Quỹ (e.g. 'Vietcombank Công ty', 'ACB', 'Quỹ Tiền Mặt')
+  fundingAccountNumber?: string;  // Số tài khoản công ty (nếu có)
+  payerPersonName?: string;       // Tên cá nhân xuất tiền trả hộ công ty (khi PERSONAL_ACCOUNT)
+  personalBankInfo?: string;      // Thông tin TK cá nhân nhận hoàn tiền (e.g. 'TPBank 0123456 - Nguyễn Văn A')
+  invoiceDocType?: ExpenseInvoiceDocType;
+
+  // Internal Company -> Personal Reimbursement Lifecycle
+  reimbursementStatus?: PersonalReimbursementStatus;
+  reimbursedAt?: string;          // Ngày công ty chuyển trả lại cá nhân (YYYY-MM-DD or ISO)
+  reimbursementRef?: string;      // Mã UNC / Số phiếu chi hoàn ứng cá nhân
+  reimbursedFromAccount?: string; // TK Công ty đã dùng để chuyển hoàn trả cho cá nhân
+  reimbursedBy?: string;          // Kế toán / Giám đốc duyệt hoàn tiền
+
+  // Customer Recovery & Debit Note link
   isReimbursable: boolean;        // true = Thu lại từ khách hàng; false = Chi phí nội bộ tự chịu
   status: DisbursementStatus;
   debitNoteId?: string;
@@ -96,6 +135,23 @@ export interface DisbursementSummaryMetrics {
   recoveredUsd: number;
   internalAbsorbedVnd: number;
   internalAbsorbedUsd: number;
+
+  // Funding Source Breakdown (Company Account vs Personal Account)
+  companyFundedVnd: number;
+  companyFundedUsd: number;
+  companyFundedCount: number;
+  personalFundedVnd: number;
+  personalFundedUsd: number;
+  personalFundedCount: number;
+  pendingReimburseVnd: number;
+  pendingReimburseUsd: number;
+  pendingReimburseCount: number;
+  reimbursedToPersonVnd: number;
+  reimbursedToPersonCount: number;
+  vatInvoiceVnd: number;
+  vatInvoiceCount: number;
+  nonVatVnd: number;
+  nonVatCount: number;
 
   needsAttentionAlert: boolean;
   alertReasonsVi: string[];
@@ -252,3 +308,112 @@ export const DISBURSEMENT_STATUS_META: Record<
     dotClass: 'bg-slate-500',
   },
 };
+
+export const GENERAL_EXPENSE_SHIPMENT_ID = 'GENERAL_EXPENSE';
+
+export const FUNDING_SOURCE_META: Record<
+  DisbursementFundingSource,
+  { vi: string; en: string; shortVi: string; shortEn: string; badgeClass: string }
+> = {
+  COMPANY_ACCOUNT: {
+    vi: 'Tài khoản Công ty',
+    en: 'Company Account',
+    shortVi: 'TK Công ty',
+    shortEn: 'Company Acct',
+    badgeClass:
+      'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/70',
+  },
+  PERSONAL_ACCOUNT: {
+    vi: 'Tài khoản Cá nhân',
+    en: 'Personal Account',
+    shortVi: 'TK Cá nhân',
+    shortEn: 'Personal Acct',
+    badgeClass:
+      'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/70',
+  },
+};
+
+export const INVOICE_DOC_TYPE_META: Record<
+  ExpenseInvoiceDocType,
+  { vi: string; en: string; shortVi: string; shortEn: string; badgeClass: string }
+> = {
+  VAT_INVOICE: {
+    vi: 'Có hóa đơn VAT đầu vào',
+    en: 'Input VAT Invoice',
+    shortVi: 'Có HĐ VAT',
+    shortEn: 'VAT Inv',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+  },
+  NON_VAT_RECEIPT: {
+    vi: 'Biên lai / Phiếu thu (Không VAT)',
+    en: 'Receipt (Non-VAT)',
+    shortVi: 'Biên lai / Non-VAT',
+    shortEn: 'Non-VAT Receipt',
+    badgeClass:
+      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  },
+  NO_RECEIPT: {
+    vi: 'Chi không chứng từ / Nội bộ',
+    en: 'No Receipt',
+    shortVi: 'Không chứng từ',
+    shortEn: 'No Receipt',
+    badgeClass:
+      'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+  },
+};
+
+export const REIMBURSEMENT_STATUS_META: Record<
+  PersonalReimbursementStatus,
+  { vi: string; en: string; badgeClass: string }
+> = {
+  NOT_APPLICABLE: {
+    vi: 'Chi trực tiếp từ quỹ công ty',
+    en: 'Direct Company Spend',
+    badgeClass:
+      'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
+  },
+  PENDING_REIMBURSE: {
+    vi: 'Chờ công ty hoàn ứng',
+    en: 'Pending Reimbursement',
+    badgeClass:
+      'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+  },
+  REIMBURSED: {
+    vi: 'Công ty đã hoàn trả',
+    en: 'Reimbursed',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+  },
+  OFFSET_ADVANCE: {
+    vi: 'Đã cấn trừ tạm ứng',
+    en: 'Offset Advance',
+    badgeClass:
+      'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/70',
+  },
+};
+
+export interface PersonalReimbursementQueueGroup {
+  payerName: string;
+  personalBankInfo: string;
+  totalSpentVnd: number;
+  totalSpentUsd: number;
+  pendingVnd: number;
+  pendingUsd: number;
+  pendingCount: number;
+  reimbursedVnd: number;
+  reimbursedCount: number;
+  items: ShipmentDisbursementRecord[];
+}
+
+export interface CompanyAccountBreakdownGroup {
+  accountName: string;
+  accountNumber: string;
+  totalSpentVnd: number;
+  totalSpentUsd: number;
+  vatInvoiceVnd: number;
+  nonVatVnd: number;
+  itemCount: number;
+  items: ShipmentDisbursementRecord[];
+}
+
