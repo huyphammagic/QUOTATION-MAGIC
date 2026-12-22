@@ -605,6 +605,17 @@ export const APP_ROUTES: Record<AppRouteId, RouteDefinition> = {
     descriptionVi: 'Tính lương theo Ngày / Tuần / Tháng / Quý, tự động kéo Hoa hồng Sales, Thưởng lô OPS, Hoàn ứng TK Cá nhân & xuất Phiếu lương VietQR',
     descriptionEn: 'Daily/Weekly/Monthly/Quarterly payroll engine with auto-pulled Sales commissions, OPS shipment bonuses, personal reimbursement settlement & VietQR E-Payslips',
   },
+  attendance_overtime: {
+    id: 'attendance_overtime',
+    path: '/operations/attendance',
+    hash: '#attendance',
+    titleVi: 'Chấm Công & Tăng Ca (OT)',
+    titleEn: 'Attendance & Overtime Timesheet',
+    group: 'operations',
+    requiredPermission: 'profitability.view',
+    descriptionVi: 'Bảng chấm công ngày & tăng ca chuẩn Điều 98 BLLĐ (150% ngày thường, 200% cuối tuần, 300% lễ/Tết, +30% ca đêm) đồng bộ trực tiếp Bảng Lương',
+    descriptionEn: 'Daily attendance matrix and tiered OT tracker (150%/200%/300% +30% night shift) synced directly to Payroll',
+  },
   carrier_invoice_audit: {
     id: 'carrier_invoice_audit',
     path: '/operations/carrier-invoice-audit',
@@ -979,6 +990,9 @@ export function parseRouteFromUrl(pathname: string, hash: string): {
   }
   if (cleanHash === '#payroll' || cleanPath === '/payroll' || cleanHash === '#operations/payroll') {
     return { routeId: 'payroll_studio', isFullscreen };
+  }
+  if (cleanHash === '#attendance' || cleanPath === '/attendance' || cleanHash === '#operations/attendance') {
+    return { routeId: 'attendance_overtime', isFullscreen };
   }
   if (cleanHash === '#payments' || cleanPath === '/payments') {
     return { routeId: 'quotation_payments', isFullscreen };

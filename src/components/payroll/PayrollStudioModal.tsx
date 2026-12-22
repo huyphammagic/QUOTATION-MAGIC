@@ -3,6 +3,7 @@ import {
   Banknote,
   Building2,
   Calendar,
+  CalendarCheck2,
   Check,
   CheckCircle2,
   Copy,
@@ -60,6 +61,7 @@ export interface PayrollStudioModalProps {
   userRole?: UserRole;
   currentUser?: { uid: string; displayName?: string; email?: string };
   activeLanguage?: 'vi' | 'en';
+  onOpenAttendance?: (initialMonth?: string) => void;
 }
 
 type StudioTab = 'runs' | 'employees';
@@ -122,6 +124,7 @@ export const PayrollStudioModal: React.FC<PayrollStudioModalProps> = ({
   userRole = 'ADMIN',
   currentUser = { uid: 'user_operator', displayName: 'Quản trị / Kế toán' },
   activeLanguage = 'vi',
+  onOpenAttendance,
 }) => {
   const companyId = companyProfile?.companyId || 'company_profile';
   const actorName = currentUser?.displayName || companyProfile?.salesRepName || 'Kế toán';
@@ -399,6 +402,23 @@ export const PayrollStudioModal: React.FC<PayrollStudioModalProps> = ({
     );
   };
 
+  const handleSyncAttendanceActiveRun = () => {
+    if (!activeRun) return;
+    const res = PayrollService.syncAttendanceToRun(activeRun);
+    setRuns(PayrollService.getPayrollRuns(companyId));
+    if (res.syncedEmployeesCount > 0) {
+      showNotice(
+        'success',
+        `Đã đồng bộ chấm công & OT cho ${res.syncedEmployeesCount} nhân sự: ${res.totalOtHours}h (${formatNumberVND(res.totalOvertimePay)} đ).`
+      );
+    } else {
+      showNotice(
+        'warning',
+        `Chưa có dữ liệu chấm công trong kỳ ${activeRun.periodStart} → ${activeRun.periodEnd}. Hãy mở "Chấm Công & OT" để ghi nhận.`
+      );
+    }
+  };
+
   const handleInlineEntryUpdate = (
     entryId: string,
     patch: Partial<PayrollPayslipEntry>
@@ -634,6 +654,18 @@ export const PayrollStudioModal: React.FC<PayrollStudioModalProps> = ({
               </button>
             </div>
 
+            {onOpenAttendance && (
+              <button
+                type="button"
+                onClick={() => onOpenAttendance(activeRun?.periodStart?.slice(0, 7))}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                title="Mở Bảng Chấm Công Ngày & Tăng Ca (150% / 200% / 300% +30% đêm)"
+              >
+                <CalendarCheck2 className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Chấm Công & OT' : 'Attendance & OT'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -717,6 +749,16 @@ export const PayrollStudioModal: React.FC<PayrollStudioModalProps> = ({
 
                   {activeRun && (
                     <>
+                      <button
+                        type="button"
+                        onClick={handleSyncAttendanceActiveRun}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-xs font-semibold transition-colors cursor-pointer"
+                        title="Đồng bộ ngày công & giờ OT (150%/200%/300% +30% đêm) từ bảng chấm công"
+                      >
+                        <CalendarCheck2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Đồng Bộ Chấm Công</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={handleAutoPullActiveRun}
@@ -1031,10 +1073,26 @@ export const PayrollStudioModal: React.FC<PayrollStudioModalProps> = ({
                                     onChange={(e) =>
                                       handleInlineEntryUpdate(entry.id, {
                                         overtimeHours: Number(e.target.value) || 0,
+                                        otWeekdayHours: undefined,
+                                        otWeekendHours: undefined,
+                                        otHolidayHours: undefined,
+                                        otNightHours: undefined,
+                                        otBreakdownNote: undefined,
+                                        otSyncedFromTimesheet: false,
                                       })
+                                    }
+                                    title={
+                                      entry.otBreakdownNote
+                                        ? `Đồng bộ từ chấm công: ${entry.otBreakdownNote} (${formatNumberVND(entry.overtimePay)} đ)`
+                                        : `Tiền OT: ${formatNumberVND(entry.overtimePay)} đ (hệ số 150% mặc định)`
                                     }
                                     className="w-14 px-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center tabular-nums disabled:opacity-60"
                                   />
+                                  {entry.otBreakdownNote && (
+                                    <div className="text-[9px] font-semibold text-teal-700 dark:text-teal-400 mt-0.5 leading-tight max-w-[96px] truncate mx-auto" title={entry.otBreakdownNote}>
+                                      {entry.otBreakdownNote}
+                                    </div>
+                                  )}
                                 </td>
 
                                 {/* Prorated Base + Allowances + OT */}

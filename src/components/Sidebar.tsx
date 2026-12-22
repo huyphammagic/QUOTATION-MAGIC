@@ -49,7 +49,8 @@ import {
   Lock, 
   Compass, 
   CheckCircle2, 
-  Clock, 
+  Clock,
+  CalendarCheck2, 
   ChevronLeft, 
   Package, 
   Radar, 
@@ -158,6 +159,7 @@ export interface SidebarProps {
   onOpenSmartSurcharge?: () => void;
   onOpenExpenseFundingHub?: () => void;
   onOpenPayrollStudio?: () => void;
+  onOpenAttendanceOvertime?: () => void;
   onOpenFeeLibrary?: () => void;
   pendingPersonalReimburseCount?: number;
   smartSurchargesCount?: number;
@@ -260,6 +262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSmartSurcharge,
   onOpenExpenseFundingHub,
   onOpenPayrollStudio,
+  onOpenAttendanceOvertime,
   onOpenFeeLibrary,
   pendingPersonalReimburseCount = 0,
   smartSurchargesCount = 0,
@@ -821,6 +824,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isCore: true,
     },
     {
+      id: 'attendance_overtime',
+      label: activeLang === 'vi' ? 'Chấm Công & Tăng Ca (OT)' : 'Attendance & OT',
+      icon: CalendarCheck2,
+      group: 'operations',
+      action: () => onOpenAttendanceOvertime && onOpenAttendanceOvertime(),
+      restricted: !canViewProfitability,
+      requiredRoleDesc: 'RBAC',
+      badgeTone: 'emerald',
+      isCore: true,
+    },
+    {
       id: 'dem_det_port_radar',
       label: activeLang === 'vi' ? 'Bộ Tính DEM/DET & Cảng Biển' : 'DEM/DET & Port Risk Radar',
       icon: Anchor,
@@ -1195,7 +1209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         title: activeLang === 'vi' ? '3. Vận Hành & Điều Hành Lô Hàng' : '3. Operations & Control Tower',
         icon: Ship,
         items: allNavItems.filter(i => 
-          ['ops_control_tower', 'ops_shipments', 'expense_funding_hub', 'payroll_studio', 'dem_det_port_radar'].includes(i.id)
+          ['ops_control_tower', 'ops_shipments', 'expense_funding_hub', 'payroll_studio', 'attendance_overtime', 'dem_det_port_radar'].includes(i.id)
         ),
       },
       {

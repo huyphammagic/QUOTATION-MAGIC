@@ -66,6 +66,7 @@ export type AppRouteId =
   | 'ops_shipment_detail'
   | 'expense_funding_hub'
   | 'payroll_studio'
+  | 'attendance_overtime'
   | 'carrier_invoice_audit'
   | 'ops_ocean'
   | 'ops_air'

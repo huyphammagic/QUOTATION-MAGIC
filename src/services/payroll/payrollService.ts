@@ -29,6 +29,10 @@ import {
   PayrollRunRecord,
   VIETNAM_PAYROLL_BANKS,
 } from '../../types/payroll';
+import {
+  AttendanceService,
+  calculateOvertimePayBreakdown,
+} from './attendanceService';
 
 const EMPLOYEES_COLLECTION = 'employeePayrollProfiles';
 const PAYROLL_RUNS_COLLECTION = 'payrollRuns';
@@ -300,12 +304,36 @@ export function recalculatePayslipEntry(
     baseSalaryProrated = Math.round((monthlyBase / stdUnits) * actualUnits);
   }
 
-  const otRate =
+  const hasTieredOt =
+    (Number(entry.otWeekdayHours) || 0) > 0 ||
+    (Number(entry.otWeekendHours) || 0) > 0 ||
+    (Number(entry.otHolidayHours) || 0) > 0 ||
+    (Number(entry.otNightHours) || 0) > 0;
+
+  let otRate =
     Number(entry.overtimeHourlyRate) > 0
       ? Number(entry.overtimeHourlyRate)
       : Math.round((monthlyBase / 26 / 8) * 1.5);
-  const overtimeHours = Math.max(0, Number(entry.overtimeHours) || 0);
-  const overtimePay = Math.round(overtimeHours * otRate);
+  let overtimeHours = Math.max(0, Number(entry.overtimeHours) || 0);
+  let overtimePay = Math.round(overtimeHours * otRate);
+  let otNightPay = 0;
+  let otBreakdownNote = entry.otBreakdownNote;
+
+  if (hasTieredOt) {
+    const breakdown = calculateOvertimePayBreakdown(
+      monthlyBase,
+      Number(entry.otWeekdayHours) || 0,
+      Number(entry.otWeekendHours) || 0,
+      Number(entry.otHolidayHours) || 0,
+      Number(entry.otNightHours) || 0,
+      26
+    );
+    overtimeHours = breakdown.totalOtHours;
+    overtimePay = breakdown.totalOvertimePay;
+    otNightPay = breakdown.otNightBonusPay;
+    otRate = breakdown.effectiveAverageHourlyRate;
+    otBreakdownNote = breakdown.breakdownSummaryVi || undefined;
+  }
 
   const mealAllowance = Math.max(0, Math.round(Number(entry.mealAllowance) || 0));
   const phoneAllowance = Math.max(0, Math.round(Number(entry.phoneAllowance) || 0));
@@ -355,6 +383,8 @@ export function recalculatePayslipEntry(
     actualWorkUnits: actualUnits,
     overtimeHours,
     overtimeHourlyRate: otRate,
+    otNightPay: hasTieredOt ? otNightPay : entry.otNightPay,
+    otBreakdownNote,
     baseSalaryProrated,
     mealAllowance,
     phoneAllowance,
@@ -875,6 +905,66 @@ export const PayrollService = {
       ...run,
       entries: updatedEntries,
     });
+  },
+
+  /**
+   * Syncs daily attendance records & tiered Vietnam Labor Law OT hours (150%/200%/300% +30% night)
+   * directly into a PayrollRunRecord for the run's periodStart..periodEnd.
+   */
+  syncAttendanceToRun(run: PayrollRunRecord): {
+    run: PayrollRunRecord;
+    syncedEmployeesCount: number;
+    totalOtHours: number;
+    totalOvertimePay: number;
+  } {
+    const summaryMap = AttendanceService.summarizePeriodByEmployee(
+      run.periodStart,
+      run.periodEnd,
+      run.companyId
+    );
+    if (summaryMap.size === 0) {
+      return { run, syncedEmployeesCount: 0, totalOtHours: 0, totalOvertimePay: 0 };
+    }
+
+    let syncedEmployeesCount = 0;
+    let totalOtHours = 0;
+    let totalOvertimePay = 0;
+
+    const updatedEntries: PayrollPayslipEntry[] = run.entries.map((entry) => {
+      if (entry.paymentStatus === 'PAID') return entry;
+      const sum = summaryMap.get(entry.employeeId);
+      if (!sum || sum.recordedDays === 0) return entry;
+
+      syncedEmployeesCount++;
+      const recalculated = recalculatePayslipEntry(
+        {
+          ...entry,
+          actualWorkUnits: sum.actualWorkUnits,
+          otWeekdayHours: sum.otWeekdayHours,
+          otWeekendHours: sum.otWeekendHours,
+          otHolidayHours: sum.otHolidayHours,
+          otNightHours: sum.otNightHours,
+          overtimeHours: sum.totalOtHours,
+          otSyncedFromTimesheet: true,
+        },
+        run.periodType
+      );
+      totalOtHours = Math.round((totalOtHours + recalculated.overtimeHours) * 100) / 100;
+      totalOvertimePay += recalculated.overtimePay;
+      return recalculated;
+    });
+
+    const saved = this.upsertPayrollRun({
+      ...run,
+      entries: updatedEntries,
+    });
+
+    return {
+      run: saved,
+      syncedEmployeesCount,
+      totalOtHours,
+      totalOvertimePay,
+    };
   },
 
   /**

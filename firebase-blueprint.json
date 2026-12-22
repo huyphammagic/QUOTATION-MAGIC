@@ -331,6 +331,32 @@
         "updatedAt": { "type": "string" }
       }
     },
+    "DailyAttendanceRecord": {
+      "collection": "attendanceRecords",
+      "fields": {
+        "id": { "type": "string" },
+        "schemaVersion": { "type": "number" },
+        "companyId": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "department": { "type": "string" },
+        "workDate": { "type": "string" },
+        "checkIn": { "type": "string" },
+        "checkOut": { "type": "string" },
+        "status": { "type": "string" },
+        "workUnit": { "type": "number" },
+        "otWeekdayHours": { "type": "number" },
+        "otWeekendHours": { "type": "number" },
+        "otHolidayHours": { "type": "number" },
+        "otNightHours": { "type": "number" },
+        "note": { "type": "string" },
+        "approvedBy": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      }
+    },
     "Deadline": {
       "collection": "deadlines",
       "fields": {

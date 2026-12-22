@@ -245,6 +245,8 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
   const [showCostAndProfit, setShowCostAndProfit] = useState(true);
   const [isPresetDropdownOpen, setIsPresetDropdownOpen] = useState(false);
   const [isQuickCopyOpen, setIsQuickCopyOpen] = useState(false);
+  const [isMarketMenuOpen, setIsMarketMenuOpen] = useState(false);
+  const [isUtilitiesMenuOpen, setIsUtilitiesMenuOpen] = useState(false);
   const [copiedItemSuccessId, setCopiedItemSuccessId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('flat');
@@ -257,6 +259,8 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
   });
   const presetDropdownRef = useRef<HTMLDivElement>(null);
   const quickCopyDropdownRef = useRef<HTMLDivElement>(null);
+  const marketMenuRef = useRef<HTMLDivElement>(null);
+  const utilitiesMenuRef = useRef<HTMLDivElement>(null);
 
   // Perceived Performance & Shimmer Skeleton State (Non-blocking background recomputation)
   const [internalRecomputing, setInternalRecomputing] = useState(false);
@@ -495,7 +499,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
     return () => window.removeEventListener('OPEN_ADD_FEE_MODAL', handleOpenEvent);
   }, [activeLegFilter]);
 
-  // Close preset & quick copy dropdown on click outside
+  // Close toolbar dropdowns on click outside or Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (presetDropdownRef.current && !presetDropdownRef.current.contains(e.target as Node)) {
@@ -504,14 +508,30 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
       if (quickCopyDropdownRef.current && !quickCopyDropdownRef.current.contains(e.target as Node)) {
         setIsQuickCopyOpen(false);
       }
+      if (marketMenuRef.current && !marketMenuRef.current.contains(e.target as Node)) {
+        setIsMarketMenuOpen(false);
+      }
+      if (utilitiesMenuRef.current && !utilitiesMenuRef.current.contains(e.target as Node)) {
+        setIsUtilitiesMenuOpen(false);
+      }
     };
-    if (isPresetDropdownOpen || isQuickCopyOpen) {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPresetDropdownOpen(false);
+        setIsQuickCopyOpen(false);
+        setIsMarketMenuOpen(false);
+        setIsUtilitiesMenuOpen(false);
+      }
+    };
+    if (isPresetDropdownOpen || isQuickCopyOpen || isMarketMenuOpen || isUtilitiesMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isPresetDropdownOpen, isQuickCopyOpen]);
+  }, [isPresetDropdownOpen, isQuickCopyOpen, isMarketMenuOpen, isUtilitiesMenuOpen]);
 
   // Rate traceability & risk stats
   const rateTraceabilityAlerts = useMemo(() => {
@@ -1696,13 +1716,34 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
 
         {/* Tier 2: Intelligence & Logistics Utilities Ribbon */}
         <div className="px-3.5 py-2 md:px-4 md:py-2 bg-slate-50/80 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-          {/* Left: Intelligence Tools & Master Data Lookups */}
+          {/* Left: Core Quotation Actions + Compact Menus */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider hidden sm:inline-block mr-0.5">
-              Công cụ hỗ trợ:
-            </span>
+            {/* Core Primary Lookup Buttons */}
+            {onOpenFeeLibrary && (
+              <button
+                type="button"
+                onClick={onOpenFeeLibrary}
+                className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                title="Mở Thư Viện 215 Phí Logistics Quốc Tế (10 phương thức, gói chuẩn 1-chạm & ma trận Incoterms 2020)"
+                id="btn-open-master-fee-library"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Thư Viện Phí Chuẩn</span>
+              </button>
+            )}
 
-            {/* Smart Surcharge Suggestion Engine */}
+            {onOpenRateSearch && (
+              <button
+                type="button"
+                onClick={onOpenRateSearch}
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
+                title="Tra cứu từ Biểu Cước Master"
+              >
+                <Ship className="w-3.5 h-3.5 text-slate-500" />
+                <span>Biểu Cước Master</span>
+              </button>
+            )}
+
             {onOpenSmartSurcharge && (
               <button
                 type="button"
@@ -1721,100 +1762,6 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
               </button>
             )}
 
-            {/* AI & Market Intelligence Group */}
-            {onOpenSmartAssistant && (
-              <button
-                type="button"
-                onClick={onOpenSmartAssistant}
-                className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Trợ lý tự động tìm & ghép giá thông minh theo tuyến"
-                id="btn-open-smart-assistant"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>Smart Rates</span>
-              </button>
-            )}
-
-            {onOpenFreightRateBenchmarking && (
-              <button
-                type="button"
-                onClick={onOpenFreightRateBenchmarking}
-                className="inline-flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Đối soát cước thị trường SCFI/Drewry & tối ưu tỷ lệ thắng thầu"
-                id="btn-open-freight-benchmarking"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
-                <span>Đối Soát Cước AI</span>
-              </button>
-            )}
-
-            {onOpenHistoricalRateAdvisor && (
-              <button
-                type="button"
-                onClick={onOpenHistoricalRateAdvisor}
-                className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200/90 font-bold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Gợi ý giá cước cạnh tranh dựa trên lịch sử báo giá POL-POD trong 3 tháng qua"
-                id="btn-open-historical-rate-advisor"
-              >
-                <History className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Gợi Ý Giá Lịch Sử (3 Tháng)</span>
-              </button>
-            )}
-
-            {onOpenCompetitorRadar && (
-              <button
-                type="button"
-                onClick={onOpenCompetitorRadar}
-                className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Quản lý đối thủ forwarder, phân tích SWOT và kịch bản chốt đơn"
-                id="btn-open-competitor-radar"
-              >
-                <Swords className="w-3.5 h-3.5 text-blue-600" />
-                <span>Đối Thủ & SWOT FWD</span>
-              </button>
-            )}
-
-            {/* Subtle Divider */}
-            <div className="h-3.5 w-px bg-slate-300 mx-1 hidden sm:block" />
-
-            {/* Master Data & Contracts Group */}
-            {onOpenRateSearch && (
-              <button
-                type="button"
-                onClick={onOpenRateSearch}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Tra cứu từ Biểu Cước Master"
-              >
-                <Ship className="w-3.5 h-3.5 text-slate-500" />
-                <span>Biểu Cước Master</span>
-              </button>
-            )}
-
-            {onOpenFeeLibrary && (
-              <button
-                type="button"
-                onClick={onOpenFeeLibrary}
-                className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer"
-                title="Mở Thư Viện 215 Phí Logistics Quốc Tế (10 phương thức, gói chuẩn 1-chạm & ma trận Incoterms 2020)"
-                id="btn-open-master-fee-library"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Thư Viện Phí Chuẩn</span>
-              </button>
-            )}
-
-            {onOpenSurchargeCatalog && (
-              <button
-                type="button"
-                onClick={onOpenSurchargeCatalog}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs"
-                title="Mở Danh Mục Phụ Phí Đầy Đủ"
-              >
-                <Receipt className="w-3.5 h-3.5 text-slate-500" />
-                <span>Thư Viện Phụ Phí</span>
-              </button>
-            )}
-
             {onResolveContractPricing && (
               <button
                 type="button"
@@ -1827,34 +1774,176 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
               </button>
             )}
 
-            {/* Luminescence Ripple Interactive Test Button */}
-            <button
-              type="button"
-              onClick={triggerLuminescenceDemo}
-              className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 hover:text-emerald-950 border border-emerald-200 font-bold text-xs px-2.5 py-1 rounded-md transition-all cursor-pointer shadow-2xs group"
-              title="Thử nghiệm hiệu ứng sóng ánh quang trên các dòng báo giá"
-              id="btn-test-luminescence-ripple"
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform" />
-              <span>Ánh Quang Cập Nhật Giá</span>
-            </button>
+            {/* Subtle Divider */}
+            <div className="h-3.5 w-px bg-slate-300 mx-0.5 hidden sm:block" />
 
-            {/* Shimmer Skeleton Interactive Recompute Trigger */}
-            <button
-              type="button"
-              onClick={handleTriggerRecomputeShimmer}
-              disabled={isBusy}
-              className={`inline-flex items-center gap-1.5 font-bold text-xs px-2.5 py-1 rounded-md transition-all cursor-pointer shadow-2xs group ${
-                isBusy 
-                  ? 'bg-blue-100 text-blue-800 border border-blue-300' 
-                  : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200'
-              }`}
-              title="Kích hoạt mô phỏng tái tính toán cước với hiệu ứng Shimmer Skeleton mượt mà không chặn thao tác người dùng"
-              id="btn-test-shimmer-skeleton"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 transition-transform ${isBusy ? 'animate-spin' : 'group-hover:rotate-180 duration-500'}`} />
-              <span>{isBusy ? 'Đang Tái Tính Toán...' : 'Tái Tính Toán & Shimmer'}</span>
-            </button>
+            {/* Grouped Menu 1: Trợ Lý & Thị Trường */}
+            {(onOpenSmartAssistant || onOpenFreightRateBenchmarking || onOpenHistoricalRateAdvisor || onOpenCompetitorRadar) && (
+              <div className="relative" ref={marketMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMarketMenuOpen((v) => !v);
+                    setIsUtilitiesMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 border font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs ${
+                    isMarketMenuOpen
+                      ? 'bg-blue-50 text-blue-800 border-blue-300'
+                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                  title="Smart Rates, Đối soát thị trường, Gợi ý giá lịch sử & Phân tích đối thủ"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Trợ Lý & Thị Trường</span>
+                  <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${isMarketMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isMarketMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-40 p-1.5 space-y-0.5">
+                    <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Trí Tuệ Giá & Thị Trường
+                    </div>
+                    {onOpenSmartAssistant && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMarketMenuOpen(false);
+                          onOpenSmartAssistant();
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-amber-50 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        id="btn-open-smart-assistant"
+                      >
+                        <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800">Smart Rates</div>
+                          <div className="text-[11px] text-slate-500">Tự động tìm & ghép giá theo tuyến</div>
+                        </div>
+                      </button>
+                    )}
+                    {onOpenFreightRateBenchmarking && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMarketMenuOpen(false);
+                          onOpenFreightRateBenchmarking();
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-blue-50 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        id="btn-open-freight-benchmarking"
+                      >
+                        <BarChart3 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800">Đối Soát Cước AI</div>
+                          <div className="text-[11px] text-slate-500">So sánh SCFI/Drewry & tỷ lệ thắng</div>
+                        </div>
+                      </button>
+                    )}
+                    {onOpenHistoricalRateAdvisor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMarketMenuOpen(false);
+                          onOpenHistoricalRateAdvisor();
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-emerald-50 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        id="btn-open-historical-rate-advisor"
+                      >
+                        <History className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800">Gợi Ý Giá Lịch Sử (3 Tháng)</div>
+                          <div className="text-[11px] text-slate-500">Tham chiếu lịch sử tuyến POL-POD</div>
+                        </div>
+                      </button>
+                    )}
+                    {onOpenCompetitorRadar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMarketMenuOpen(false);
+                          onOpenCompetitorRadar();
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-100 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        id="btn-open-competitor-radar"
+                      >
+                        <Swords className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800">Đối Thủ & SWOT FWD</div>
+                          <div className="text-[11px] text-slate-500">Phân tích SWOT & kịch bản chốt đơn</div>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Grouped Menu 2: Tiện Ích */}
+            <div className="relative" ref={utilitiesMenuRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUtilitiesMenuOpen((v) => !v);
+                  setIsMarketMenuOpen(false);
+                }}
+                className={`inline-flex items-center gap-1.5 border font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs ${
+                  isUtilitiesMenuOpen
+                    ? 'bg-slate-100 text-slate-900 border-slate-300'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+                title="Thư viện phụ phí, Tái tính toán & Hiệu ứng ánh quang"
+              >
+                <Zap className="w-3.5 h-3.5 text-slate-500" />
+                <span>{isBusy ? 'Đang Tính...' : 'Tiện Ích'}</span>
+                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${isUtilitiesMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isUtilitiesMenuOpen && (
+                <div className="absolute left-0 top-full mt-1.5 w-60 bg-white border border-slate-200 rounded-xl shadow-xl z-40 p-1.5 space-y-0.5">
+                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Tiện Ích Bảng Báo Giá
+                  </div>
+                  {onOpenSurchargeCatalog && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUtilitiesMenuOpen(false);
+                        onOpenSurchargeCatalog();
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-100 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <Receipt className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span className="font-medium text-slate-800">Thư Viện Phụ Phí</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUtilitiesMenuOpen(false);
+                      triggerLuminescenceDemo();
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-emerald-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    id="btn-test-luminescence-ripple"
+                  >
+                    <Zap className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="font-medium text-slate-800">Ánh Quang Cập Nhật Giá</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setIsUtilitiesMenuOpen(false);
+                      handleTriggerRecomputeShimmer();
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-blue-50 flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                    id="btn-test-shimmer-skeleton"
+                  >
+                    <RefreshCw className={`w-4 h-4 text-blue-600 shrink-0 ${isBusy ? 'animate-spin' : ''}`} />
+                    <span className="font-medium text-slate-800">
+                      {isBusy ? 'Đang Tái Tính Toán...' : 'Tái Tính Toán & Shimmer'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right: Security & Privacy View Controls */}

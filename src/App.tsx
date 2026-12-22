@@ -170,6 +170,7 @@ const DebitNoteManagementModal = lazyWithRetry(() => import('./components/debitN
 const StatementOfAccountModal = lazyWithRetry(() => import('./components/soa/StatementOfAccountModal').then(m => ({ default: m.StatementOfAccountModal })), 'StatementOfAccountModal');
 const ExpenseFundingHubModal = lazyWithRetry(() => import('./components/expense/ExpenseFundingHubModal').then(m => ({ default: m.ExpenseFundingHubModal })), 'ExpenseFundingHubModal');
 const PayrollStudioModal = lazyWithRetry(() => import('./components/payroll/PayrollStudioModal').then(m => ({ default: m.PayrollStudioModal })), 'PayrollStudioModal');
+const AttendanceOvertimeModal = lazyWithRetry(() => import('./components/payroll/AttendanceOvertimeModal').then(m => ({ default: m.AttendanceOvertimeModal })), 'AttendanceOvertimeModal');
 const MasterFeeLibraryModal = lazyWithRetry(() => import('./components/feeLibrary/MasterFeeLibraryModal').then(m => ({ default: m.MasterFeeLibraryModal })), 'MasterFeeLibraryModal');
 const MultiOptionQuoteModal = lazyWithRetry(() => import('./components/pricing/MultiOptionQuoteModal').then(m => ({ default: m.MultiOptionQuoteModal })), 'MultiOptionQuoteModal');
 const RoutePresetModal = lazyWithRetry(() => import('./components/routePreset/RoutePresetModal').then(m => ({ default: m.RoutePresetModal })), 'RoutePresetModal');
@@ -626,6 +627,8 @@ export default function App() {
   // Company vs Personal Account Expense & Reimbursement Hub
   const [isExpenseFundingHubOpen, setIsExpenseFundingHubOpen] = useState(false);
   const [isPayrollStudioOpen, setIsPayrollStudioOpen] = useState(false);
+  const [isAttendanceOvertimeOpen, setIsAttendanceOvertimeOpen] = useState(false);
+  const [attendanceInitialMonth, setAttendanceInitialMonth] = useState<string | undefined>(undefined);
   const [isMasterFeeLibraryOpen, setIsMasterFeeLibraryOpen] = useState(false);
   const [pendingPersonalReimburseCount, setPendingPersonalReimburseCount] = useState<number>(() => {
     try {
@@ -1265,6 +1268,9 @@ export default function App() {
         break;
       case 'payroll_studio':
         setIsPayrollStudioOpen(true);
+        break;
+      case 'attendance_overtime':
+        setIsAttendanceOvertimeOpen(true);
         break;
       case 'master_fee_library':
         setIsMasterFeeLibraryOpen(true);
@@ -3238,6 +3244,7 @@ export default function App() {
           onOpenShipmentWorkspace={() => navigateToRoute('ops_shipments')}
           onOpenExpenseFundingHub={() => navigateToRoute('expense_funding_hub')}
           onOpenPayrollStudio={() => navigateToRoute('payroll_studio')}
+          onOpenAttendanceOvertime={() => navigateToRoute('attendance_overtime')}
           onOpenFeeLibrary={() => navigateToRoute('master_fee_library')}
           pendingPersonalReimburseCount={pendingPersonalReimburseCount}
           shipmentsCount={shipmentsCount}
@@ -5112,6 +5119,32 @@ export default function App() {
               email: company.salesRepEmail || 'ops@logistics.vn',
             }}
             activeLanguage={appLanguage}
+            onOpenAttendance={(monthStr) => {
+              setAttendanceInitialMonth(monthStr);
+              setIsAttendanceOvertimeOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Lazy-Loaded Daily Attendance & Tiered Overtime (OT) Modal */}
+      {isAttendanceOvertimeOpen && (
+        <Suspense fallback={null}>
+          <AttendanceOvertimeModal
+            isOpen={isAttendanceOvertimeOpen}
+            onClose={() => setIsAttendanceOvertimeOpen(false)}
+            companyProfile={company}
+            currentUser={{
+              uid: 'user_operator',
+              displayName: company.salesRepName || 'Kế toán / Quản trị',
+              email: company.salesRepEmail || 'ops@logistics.vn',
+            }}
+            activeLanguage={appLanguage}
+            initialMonth={attendanceInitialMonth}
+            onOpenPayrollStudio={() => {
+              setIsAttendanceOvertimeOpen(false);
+              setIsPayrollStudioOpen(true);
+            }}
           />
         </Suspense>
       )}

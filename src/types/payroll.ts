@@ -173,6 +173,14 @@ export interface PayrollPayslipEntry {
   actualWorkUnits: number;
   overtimeHours: number;
   overtimeHourlyRate: number;
+  // Optional Vietnam Labor Law tiered OT breakdown synced from daily timesheet
+  otWeekdayHours?: number; // 150%
+  otWeekendHours?: number; // 200%
+  otHolidayHours?: number; // 300%
+  otNightHours?: number;   // +30% night-shift differential
+  otNightPay?: number;
+  otBreakdownNote?: string;
+  otSyncedFromTimesheet?: boolean;
   quotesWonCount: number;
   shipmentsHandledCount: number;
   commissionRatePercent: number;
