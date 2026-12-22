@@ -75,7 +75,19 @@ import {
   ArrowUp,
   Landmark,
   Banknote,
-  BookOpen
+  BookOpen,
+  Route,
+  CircleDollarSign,
+  ScanText,
+  FileSignature,
+  Columns3,
+  Timer,
+  Activity,
+  Map as MapIcon,
+  Trophy,
+  Tags,
+  WandSparkles,
+  Radio
 } from 'lucide-react';
 
 export interface SidebarProps {
@@ -173,7 +185,7 @@ export type SidebarGroupKey =
 export interface NavItem {
   id: string;
   label: string;
-  icon: React.FC<{ className?: string }>;
+  icon: React.FC<{ className?: string; strokeWidth?: number }>;
   group: SidebarGroupKey;
   action: () => void;
   badge?: string | number | null;
@@ -516,7 +528,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'deal_closing_accelerator',
       label: activeLang === 'vi' ? 'Trợ Lý Chốt Deal Tốc Độ' : 'Deal Closer Suite',
-      icon: Award,
+      icon: Trophy,
       group: 'commercial',
       action: () => onOpenDealCloser && onOpenDealCloser(),
       badgeTone: 'amber',
@@ -535,7 +547,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'multi_option_quotation',
       label: activeLang === 'vi' ? 'Báo Giá Đa Phương Án' : 'Multi-Option Pricing Matrix',
-      icon: Sparkles,
+      icon: Columns3,
       group: 'commercial',
       action: () => onOpenMultiOptionQuote && onOpenMultiOptionQuote(),
       isCore: false,
@@ -543,7 +555,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'route_presets_hub',
       label: activeLang === 'vi' ? 'Gói Mẫu Tuyến Trọn Gói' : 'Route & Service Presets',
-      icon: Zap,
+      icon: Route,
       group: 'commercial',
       action: () => onOpenRoutePresets && onOpenRoutePresets(),
       badge: '1-Click',
@@ -628,7 +640,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'exchange_rate_hub',
       label: activeLang === 'vi' ? 'Tỷ Giá USD Realtime VCB' : 'Live USD Exchange Rate',
-      icon: Zap,
+      icon: CircleDollarSign,
       group: 'pricing',
       action: () => onOpenExchangeRateHub && onOpenExchangeRateHub(),
       badge: 'Live VCB',
@@ -646,7 +658,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'pricing_smart',
       label: activeLang === 'vi' ? 'Trợ Lý Ghép Giá AI' : 'Smart Rate Assistant',
-      icon: Sparkles,
+      icon: WandSparkles,
       group: 'pricing',
       action: () => onOpenSmartAssistant && onOpenSmartAssistant(),
       isCore: false,
@@ -672,7 +684,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'smart_surcharges',
       label: activeLang === 'vi' ? 'Gợi Ý Phụ Phí Tuyến & Mùa (AI)' : 'Smart Surcharges (AI)',
-      icon: Sparkles,
+      icon: Tags,
       group: 'pricing',
       action: () => onOpenSmartSurcharge && onOpenSmartSurcharge(),
       badge: smartSurchargesCount > 0 ? `${smartSurchargesCount}` : 'Auto',
@@ -690,7 +702,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'golden_hour_radar',
       label: activeLang === 'vi' ? 'Bắt Nhịp Giờ Vàng Chốt Sale' : 'Golden Hour Closer',
-      icon: Flame,
+      icon: Timer,
       group: 'pricing',
       action: () => onOpenGoldenHourRadar && onOpenGoldenHourRadar(),
       isCore: false,
@@ -722,7 +734,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'pricing_contracts',
       label: activeLang === 'vi' ? 'Hợp Đồng Cước & Hãng Tàu' : 'Contracts Hub',
-      icon: FileText,
+      icon: FileSignature,
       group: 'pricing',
       action: () => onOpenContracts && onOpenContracts(),
       badge: contractsCount > 0 ? contractsCount : null,
@@ -838,7 +850,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'ai_document_parser',
       label: activeLang === 'vi' ? 'Trích Xuất Chứng Từ AI' : 'AI Document Parser',
-      icon: Sparkles,
+      icon: ScanText,
       group: 'operations',
       action: () => onOpenDocumentParser && onOpenDocumentParser(),
       isCore: false,
@@ -867,7 +879,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'customer_360_hub',
       label: activeLang === 'vi' ? 'Trung Tâm Khách Hàng 360°' : 'Customer 360° Hub',
-      icon: Users,
+      icon: Target,
       group: 'crm',
       action: () => onOpenCustomer360 && onOpenCustomer360(),
       badge: '360°',
@@ -909,7 +921,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'engagement_radar',
       label: activeLang === 'vi' ? 'Radar Khách Trực Tuyến' : 'Live Engagement Radar',
-      icon: Radar,
+      icon: Radio,
       group: 'crm',
       action: () => onOpenEngagementRadar && onOpenEngagementRadar(),
       badge: activeEngagementsCount > 0 ? activeEngagementsCount : undefined,
@@ -919,7 +931,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'opportunity_radar',
       label: activeLang === 'vi' ? 'Radar Cơ Hội Kinh Doanh' : 'Opportunity Radar',
-      icon: Radar,
+      icon: Activity,
       group: 'crm',
       action: () => onOpenOpportunityRadar && onOpenOpportunityRadar(),
       isCore: false,
@@ -968,7 +980,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'analytics_sales',
       label: activeLang === 'vi' ? 'Hiệu Suất Sales' : 'Sales Performance',
-      icon: Users,
+      icon: BarChart3,
       group: 'system',
       action: () => onOpenDashboard && onOpenDashboard('SALES'),
       isCore: false,
@@ -976,7 +988,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'analytics_lanes',
       label: activeLang === 'vi' ? 'Phân Tích Tuyến Vận Chuyển' : 'Trade Lanes Analytics',
-      icon: Compass,
+      icon: MapIcon,
       group: 'system',
       action: () => onOpenDashboard && onOpenDashboard('LANES_SERVICES'),
       isCore: false,
@@ -1265,8 +1277,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
       default:
         return {
           badge: hasActiveChild ? activeBadge : inactiveBadge,
-          icon: hasActiveChild ? 'text-blue-300' : 'text-slate-400',
+          icon: hasActiveChild ? 'text-violet-300' : 'text-slate-400',
           container: hasActiveChild ? activeContainer : inactiveContainer
+        };
+    }
+  };
+
+  const getGroupIconTheme = (groupKey: SidebarGroupKey) => {
+    switch (groupKey) {
+      case 'commercial':
+        return {
+          idle: 'text-blue-300/80 bg-blue-500/[0.08] border-blue-400/15',
+          hover: 'group-hover:text-blue-200 group-hover:bg-blue-500/20 group-hover:border-blue-400/35',
+          activeRail: 'bg-blue-500 text-white border-blue-400/50 shadow-[0_6px_18px_-4px_rgba(59,130,246,0.6)]',
+          bar: 'bg-blue-400',
+          tooltipIcon: 'text-blue-300 bg-blue-500/15 border-blue-400/25',
+          chipActive: 'bg-blue-500/25 text-blue-200 border-blue-400/40',
+        };
+      case 'pricing':
+        return {
+          idle: 'text-sky-300/80 bg-sky-500/[0.08] border-sky-400/15',
+          hover: 'group-hover:text-sky-200 group-hover:bg-sky-500/20 group-hover:border-sky-400/35',
+          activeRail: 'bg-sky-600 text-white border-sky-400/50 shadow-[0_6px_18px_-4px_rgba(14,165,233,0.55)]',
+          bar: 'bg-sky-400',
+          tooltipIcon: 'text-sky-300 bg-sky-500/15 border-sky-400/25',
+          chipActive: 'bg-sky-500/25 text-sky-200 border-sky-400/40',
+        };
+      case 'operations':
+        return {
+          idle: 'text-emerald-300/80 bg-emerald-500/[0.08] border-emerald-400/15',
+          hover: 'group-hover:text-emerald-200 group-hover:bg-emerald-500/20 group-hover:border-emerald-400/35',
+          activeRail: 'bg-emerald-600 text-white border-emerald-400/50 shadow-[0_6px_18px_-4px_rgba(16,185,129,0.55)]',
+          bar: 'bg-emerald-400',
+          tooltipIcon: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/25',
+          chipActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40',
+        };
+      case 'crm':
+        return {
+          idle: 'text-amber-300/80 bg-amber-500/[0.08] border-amber-400/15',
+          hover: 'group-hover:text-amber-200 group-hover:bg-amber-500/20 group-hover:border-amber-400/35',
+          activeRail: 'bg-amber-600 text-white border-amber-400/50 shadow-[0_6px_18px_-4px_rgba(245,158,11,0.5)]',
+          bar: 'bg-amber-400',
+          tooltipIcon: 'text-amber-300 bg-amber-500/15 border-amber-400/25',
+          chipActive: 'bg-amber-500/25 text-amber-200 border-amber-400/40',
+        };
+      case 'system':
+      default:
+        return {
+          idle: 'text-violet-300/80 bg-violet-500/[0.08] border-violet-400/15',
+          hover: 'group-hover:text-violet-200 group-hover:bg-violet-500/20 group-hover:border-violet-400/35',
+          activeRail: 'bg-violet-600 text-white border-violet-400/50 shadow-[0_6px_18px_-4px_rgba(139,92,246,0.55)]',
+          bar: 'bg-violet-400',
+          tooltipIcon: 'text-violet-300 bg-violet-500/15 border-violet-400/25',
+          chipActive: 'bg-violet-500/25 text-violet-200 border-violet-400/40',
         };
     }
   };
@@ -1368,28 +1431,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const isPinned = pinnedIds.includes(item.id);
     const isActive = activeRouteId === item.id;
     const telemetry = getItemTelemetry(item);
+    const iconTheme = getGroupIconTheme(item.group);
 
     return (
       <div
         key={item.id}
         data-nav-id={item.id}
-        className={`relative w-full rounded-xl transition-all duration-150 group overflow-hidden press-physics-subtle ${
+        className={`relative w-full rounded-xl transition-colors duration-150 group overflow-hidden press-physics-subtle ${
           isActive 
-            ? 'bg-blue-600/18 border border-blue-500/35 text-white font-semibold' 
-            : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04] border border-transparent hover:border-white/[0.08]'
+            ? 'bg-white/[0.07] border border-white/[0.12] text-white font-semibold' 
+            : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04] border border-transparent hover:border-white/[0.07]'
         } ${item.restricted ? 'opacity-60' : ''}`}
       >
         {/* Crisp Left Active Rail */}
         <span 
           className={`absolute left-0 top-1.5 bottom-1.5 rounded-r-full transition-all duration-150 pointer-events-none ${
             isActive
-              ? 'w-[3px] bg-blue-500'
-              : 'w-0 group-hover:w-[2px] group-hover:bg-blue-400/60'
+              ? `w-[3px] ${iconTheme.bar}`
+              : 'w-0 group-hover:w-[2px] group-hover:bg-white/30'
           }`} 
           aria-hidden="true" 
         />
 
-        <div className="flex items-center justify-between px-2.5 py-1.5">
+        <div className="flex items-center justify-between px-2 py-1.5">
           <button
             type="button"
             onClick={() => {
@@ -1402,14 +1466,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             className="flex-1 flex items-center space-x-2.5 min-w-0 text-left cursor-pointer pl-0.5 focus-ring-physics rounded-md py-0.5"
           >
-            {/* Icon */}
-            <Icon className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-out group-hover:translate-x-0.5 ${
-              isActive 
-                ? 'text-blue-400' 
-                : 'text-slate-400 group-hover:text-blue-300'
-            }`} />
+            {/* Refined Semantic Icon Chip */}
+            <span
+              className={`w-6.5 h-6.5 rounded-lg border flex items-center justify-center shrink-0 transition-colors duration-150 ${
+                isActive ? iconTheme.chipActive : `${iconTheme.idle} ${iconTheme.hover}`
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            </span>
 
-            {/* Title + Inline Telemetry Drawer */}
+            {/* Title + Inline Hint Drawer */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className={`text-xs truncate transition-colors duration-150 ${
@@ -1417,12 +1483,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}>
                   {item.label}
                 </span>
-                {telemetry.liveTag && (
-                  <span className="inline-flex rounded-full h-1.5 w-1.5 bg-teal-400 shrink-0" title={telemetry.liveTag} />
-                )}
               </div>
 
-              {/* Telemetry Subtitle: reveals cleanly on hover */}
+              {/* Subtitle: reveals cleanly on hover */}
               <div className="max-h-0 overflow-hidden opacity-0 group-hover:max-h-4 group-hover:opacity-100 transition-all duration-150 ease-out">
                 <span className="text-[10px] text-slate-400 font-normal truncate block leading-tight pt-0.5">
                   {telemetry.hint}
@@ -1481,18 +1544,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Main Sidebar Column - Architectural Deep Maritime Navy */}
       <aside 
         className={`fixed top-0 bottom-0 left-0 z-40 bg-[#0B1324] text-slate-300 flex flex-col border-r border-white/[0.08] transition-all duration-300 ease-in-out lg:translate-x-0 lg:static lg:z-auto shrink-0 select-none shadow-xl relative ${
-          isCollapsed ? 'overflow-visible' : 'overflow-hidden'
-        } ${
-          isCollapsed ? 'w-16' : 'w-72'
+          isCollapsed ? 'overflow-visible w-[68px]' : 'overflow-hidden w-72'
         } ${isOpenMobile ? 'translate-x-0' : '-translate-x-full'}`}
         role="navigation"
         aria-label="Sidebar Navigation"
       >
-        {/* Top Header & Branding */}
-        <div className="h-14 px-3.5 border-b border-white/[0.08] flex items-center justify-between shrink-0 bg-[#0B1324] relative z-10">
-          <div className="flex items-center space-x-2.5 min-w-0">
+        {/* Top Header & Branding (Zero overlap in collapsed mode) */}
+        <div
+          className={`border-b border-white/[0.08] shrink-0 bg-[#0B1324] relative z-10 ${
+            isCollapsed
+              ? 'py-3 px-2 flex flex-col items-center gap-2.5'
+              : 'h-14 px-3.5 flex items-center justify-between'
+          }`}
+        >
+          <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'space-x-2.5'}`}>
             {/* Crisp Maritime Logo Frame */}
-            <div className="w-8 h-8 rounded-xl bg-white/95 border border-white/15 shadow-xs flex items-center justify-center p-1 shrink-0">
+            <div
+              className={`rounded-xl bg-white ring-1 ring-white/20 shadow-sm flex items-center justify-center p-1.5 shrink-0 ${
+                isCollapsed ? 'w-9 h-9' : 'w-8 h-8'
+              }`}
+              title={company.shortName || company.name || 'LogiQuote Studio'}
+            >
               <img 
                 src="/logo.png" 
                 alt="LogiQuote Logo" 
@@ -1506,7 +1578,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="font-bold text-xs text-white tracking-tight truncate">
                     LogiQuote Studio
                   </span>
-                  <span className="inline-flex items-center text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-300 border border-blue-400/30">
+                  <span className="text-[9px] font-bold text-blue-300 tracking-wider">
                     PRO
                   </span>
                 </div>
@@ -1521,14 +1593,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => toggleSidebarCollapse()}
-            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition-colors cursor-pointer"
+            className={`hidden lg:flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+              isCollapsed
+                ? 'w-9 h-7 bg-white/[0.05] hover:bg-blue-600/25 border-white/[0.09] hover:border-blue-400/40 text-slate-300 hover:text-blue-200'
+                : 'p-1.5 bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.06]'
+            }`}
             title={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
             aria-label={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
           >
             {isCollapsed ? (
-              <PanelLeftOpen className="w-4 h-4 text-blue-400" />
+              <PanelLeftOpen className="w-3.5 h-3.5" strokeWidth={1.9} />
             ) : (
-              <PanelLeftClose className="w-4 h-4" />
+              <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
             )}
           </button>
 
@@ -1543,18 +1619,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Primary Action Button: Tạo Báo Giá Mới (Solid Royal Cobalt) */}
-        <div className="p-2.5 pb-2 shrink-0 relative z-10">
+        {/* Primary Action Button: Tạo Báo Giá Mới (Crafted Royal Cobalt) */}
+        <div className={`shrink-0 relative z-10 ${isCollapsed ? 'px-2 pt-3 pb-2 flex justify-center' : 'p-2.5 pb-2'}`}>
           <button
             type="button"
             onClick={() => handleAction(onNewQuote)}
-            className={`w-full flex items-center ${
-              isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3.5 py-2'
-            } rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm border border-blue-400/30 press-physics focus-ring-physics cursor-pointer group transition-all`}
+            className={`flex items-center ${
+              isCollapsed
+                ? 'w-10 h-10 justify-center rounded-xl'
+                : 'w-full justify-between px-3.5 py-2 rounded-xl'
+            } bg-gradient-to-b from-blue-500 to-blue-600 hover:from-blue-400 hover:to-blue-500 text-white font-semibold shadow-[0_6px_16px_-4px_rgba(37,99,235,0.6)] border border-blue-400/40 press-physics focus-ring-physics cursor-pointer group transition-all`}
             title={isCollapsed ? (activeLang === 'vi' ? 'Tạo Báo Giá Mới (Ctrl+N)' : 'Create Quotation (Ctrl+N)') : undefined}
           >
             <div className="flex items-center space-x-2 min-w-0">
-              <Plus className="w-4 h-4 text-white shrink-0 group-hover:rotate-90 transition-transform duration-200" />
+              <Plus className="w-4.5 h-4.5 text-white shrink-0 group-hover:rotate-90 transition-transform duration-200" strokeWidth={2.25} />
               {!isCollapsed && (
                 <span className="text-xs font-bold tracking-tight truncate">
                   {activeLang === 'vi' ? 'Tạo Báo Giá Mới' : 'Create Quotation'}
@@ -1686,60 +1764,86 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </div>
             ) : isCollapsed ? (
-              /* COLLAPSED ICON RAIL */
-              <div className="space-y-1.5 py-1">
-                {collapsedNavItems.map((item) => {
+              /* COLLAPSED ICON RAIL — Semantic tinted tiles, hairline group dividers, crisp flyout cards */
+              <div className="flex flex-col items-center gap-1.5 py-1">
+                <div aria-hidden="true" className="w-7 h-px bg-white/10 mb-1" />
+                {collapsedNavItems.map((item, idx) => {
                   const Icon = item.icon;
                   const isActive = activeRouteId === item.id;
                   const telemetry = getItemTelemetry(item);
-                  return (
-                    <div key={`collapsed-${item.id}`} data-nav-id={item.id} className="relative group/tooltip flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (item.restricted) {
-                            if (onAccessDenied) onAccessDenied(item.label, item.requiredRoleDesc || activeRole);
-                            return;
-                          }
-                          handleAction(item.action);
-                        }}
-                        className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all cursor-pointer press-physics focus-ring-physics ${
-                          isActive 
-                            ? 'bg-blue-600 text-white font-medium shadow-sm ring-1 ring-blue-400/50' 
-                            : 'text-slate-400 hover:text-white hover:bg-white/[0.06]'
-                        } ${item.restricted ? 'opacity-50' : ''}`}
-                        aria-label={item.label}
-                      >
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`} />
-                      </button>
+                  const iconTheme = getGroupIconTheme(item.group);
+                  const prevItem = idx > 0 ? collapsedNavItems[idx - 1] : null;
+                  const showDivider = prevItem !== null && prevItem.group !== item.group;
+                  const hasNumericBadge = typeof item.badge === 'number' && item.badge > 0;
 
-                      {/* Floating Flyout Card in Collapsed Mode */}
-                      <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 hidden group-hover/tooltip:flex flex-col gap-1.5 p-2.5 bg-[#0B1324] text-white text-xs font-medium rounded-xl shadow-2xl border border-white/15 whitespace-nowrap z-50 pointer-events-none min-w-[190px] max-w-[280px]">
-                        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-1">
-                          <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-                            <Icon className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          {item.badge && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded font-mono bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                              {item.badge}
+                  return (
+                    <React.Fragment key={`collapsed-${item.id}`}>
+                      {showDivider && (
+                        <div aria-hidden="true" className="w-6 h-px bg-white/10 my-1" />
+                      )}
+                      <div data-nav-id={item.id} className="relative group/tooltip group flex justify-center w-full">
+                        {/* Active left edge rail indicator */}
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full ${iconTheme.bar}`}
+                          />
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (item.restricted) {
+                              if (onAccessDenied) onAccessDenied(item.label, item.requiredRoleDesc || activeRole);
+                              return;
+                            }
+                            handleAction(item.action);
+                          }}
+                          className={`relative w-10 h-10 flex items-center justify-center rounded-xl border transition-all duration-150 cursor-pointer press-physics focus-ring-physics ${
+                            isActive
+                              ? iconTheme.activeRail
+                              : `${iconTheme.idle} ${iconTheme.hover}`
+                          } ${item.restricted ? 'opacity-50' : ''}`}
+                          aria-label={item.label}
+                        >
+                          <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={isActive ? 2.1 : 1.75} />
+
+                          {hasNumericBadge && (
+                            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-slate-950 border border-white/25 text-[9px] font-mono tabular-nums font-bold text-white flex items-center justify-center leading-none">
+                              {(item.badge as number) > 99 ? '99+' : item.badge}
                             </span>
                           )}
-                        </div>
-                        <div className="text-[10px] text-slate-400 truncate flex items-center gap-1">
-                          {telemetry.liveTag && (
-                            <span className="inline-flex rounded-full h-1.5 w-1.5 bg-teal-400 shrink-0" />
-                          )}
-                          <span className="truncate">{telemetry.hint}</span>
-                        </div>
-                        {item.restricted && (
-                          <div className="text-[9px] text-rose-300 font-mono flex items-center gap-1 pt-0.5 border-t border-white/[0.08]">
-                            <Lock className="w-2.5 h-2.5 text-rose-400 shrink-0" />
-                            <span className="truncate">{item.requiredRoleDesc}</span>
+                        </button>
+
+                        {/* Floating Flyout Card in Collapsed Mode */}
+                        <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 hidden group-hover/tooltip:flex flex-col gap-1.5 p-2.5 bg-[#0F172A] text-white text-xs font-medium rounded-xl shadow-2xl border border-white/15 whitespace-nowrap z-50 pointer-events-none min-w-[200px] max-w-[280px]">
+                          <div className="flex items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 ${iconTheme.tooltipIcon}`}>
+                                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} />
+                              </span>
+                              <span className="font-semibold text-slate-100 truncate">
+                                {item.label}
+                              </span>
+                            </div>
+                            {item.badge && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono tabular-nums bg-white/[0.08] text-slate-200 border border-white/10 shrink-0">
+                                {item.badge}
+                              </span>
+                            )}
                           </div>
-                        )}
+                          <p className="text-[10px] text-slate-400 truncate pl-8">
+                            {telemetry.hint}
+                          </p>
+                          {item.restricted && (
+                            <div className="text-[10px] text-rose-300 font-mono flex items-center gap-1 pt-1 pl-8 border-t border-white/[0.08]">
+                              <Lock className="w-3 h-3 text-rose-400 shrink-0" />
+                              <span className="truncate">{item.requiredRoleDesc}</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </React.Fragment>
                   );
                 })}
               </div>
@@ -1984,22 +2088,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           ) : (
             /* Collapsed Footer Profile Icon */
-            <div className="flex flex-col items-center gap-2 py-1">
+            <div className="flex flex-col items-center gap-2 py-0.5">
               <button
                 type="button"
                 onClick={handleLanguageToggle}
-                className="w-8 h-8 rounded-lg bg-[#111C33] border border-white/[0.08] text-[10px] font-semibold text-slate-300 flex items-center justify-center hover:bg-[#16233F] cursor-pointer press-physics focus-ring-physics"
-                title="VI / EN"
+                className="w-9 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-[10px] font-mono font-bold text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer press-physics focus-ring-physics"
+                title="Chuyển ngôn ngữ / Switch language (VI / EN)"
               >
                 {activeLang.toUpperCase()}
               </button>
-              <div 
-                className="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 cursor-pointer flex items-center justify-center text-white text-xs font-semibold"
+              <button
+                type="button"
+                className="relative w-9 h-9 rounded-xl bg-gradient-to-b from-blue-500/25 to-blue-600/20 hover:from-blue-500/35 hover:to-blue-600/30 border border-blue-400/35 cursor-pointer flex items-center justify-center text-white text-xs font-bold transition-colors press-physics focus-ring-physics"
                 onClick={() => onOpenAuthModal && onOpenAuthModal()}
-                title={`${company.salesRepName || 'User'} (${activeRole})`}
+                title={`${company.salesRepName || 'Chuyên viên Logistics'} (${activeRole})`}
+                aria-label="Tài khoản"
               >
                 {company.salesRepName ? company.salesRepName.charAt(0).toUpperCase() : 'U'}
-              </div>
+                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0B1324]" />
+              </button>
             </div>
           )}
 
