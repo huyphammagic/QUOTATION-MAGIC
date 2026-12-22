@@ -502,6 +502,16 @@ export const APP_ROUTES: Record<AppRouteId, RouteDefinition> = {
     descriptionVi: 'Biểu phí Local Charges, THC, D/O, Seal, B/L',
     descriptionEn: 'Local charges catalog, THC, D/O, Seal, B/L fees',
   },
+  master_fee_library: {
+    id: 'master_fee_library',
+    path: '/pricing/fee-library',
+    hash: '#fee-library',
+    titleVi: 'Thư Viện Phí Logistics Chuẩn (215)',
+    titleEn: 'Master Logistics Fee Library (215)',
+    group: 'pricing',
+    descriptionVi: 'Từ điển 215 phí logistics chuẩn quốc tế cho 10 phương thức vận tải, gói chuẩn 1-chạm, kiểm tra đủ phí & ma trận Incoterms 2020',
+    descriptionEn: 'Bilingual 215-fee international logistics library across 10 transport modes with 1-click packs and Incoterms 2020 matrix',
+  },
   master_ports: {
     id: 'master_ports',
     path: '/master/ports',
@@ -890,6 +900,9 @@ export function parseRouteFromUrl(pathname: string, hash: string): {
   if (cleanHash === '#tables/surcharges' || cleanPath === '/tables/surcharges') {
     return { routeId: 'master_surcharges', isFullscreen };
   }
+  if (cleanHash === '#tables/fee-library' || cleanPath === '/tables/fee-library') {
+    return { routeId: 'master_fee_library', isFullscreen };
+  }
   if (cleanHash === '#tables/contracts' || cleanPath === '/tables/contracts') {
     return { routeId: 'pricing_contracts', isFullscreen };
   }
@@ -942,6 +955,9 @@ export function parseRouteFromUrl(pathname: string, hash: string): {
   }
   if (cleanHash === '#surcharges' || cleanPath === '/surcharges') {
     return { routeId: 'master_surcharges', isFullscreen };
+  }
+  if (cleanHash === '#fee-library' || cleanPath === '/fee-library' || cleanPath === '/pricing/fee-library') {
+    return { routeId: 'master_fee_library', isFullscreen };
   }
   if (cleanHash === '#contracts' || cleanPath === '/contracts') {
     return { routeId: 'pricing_contracts', isFullscreen };

@@ -3,7 +3,7 @@ import { SurchargeItem, FeeCategory, SurchargeTransportMode, ChargeLocation, Quo
 import { 
   Receipt, Plus, Search, Edit2, Trash2, Tag, Check, X, 
   Ship, Plane, Truck, FileCheck, Layers, MapPin, Anchor, Compass,
-  TrendingUp, Sparkles, BarChart3
+  TrendingUp, Sparkles, BarChart3, BookOpen
 } from 'lucide-react';
 import { getSavedQuotes } from '../utils/storage';
 import { SurchargeSeasonalityModal } from './surcharge/SurchargeSeasonalityModal';
@@ -21,6 +21,7 @@ interface SurchargeCatalogModalProps {
   onToggleFullscreen?: () => void;
   onNavigateToTable?: (targetTableId: string) => void;
   savedQuotes?: QuoteData[];
+  onOpenFeeLibrary?: () => void;
 }
 
 export const SurchargeCatalogModal: React.FC<SurchargeCatalogModalProps> = ({
@@ -35,6 +36,7 @@ export const SurchargeCatalogModal: React.FC<SurchargeCatalogModalProps> = ({
   onToggleFullscreen,
   onNavigateToTable,
   savedQuotes,
+  onOpenFeeLibrary,
 }) => {
   const [localFullscreen, setLocalFullscreen] = useState(true);
   const effectiveFullscreen = isFullscreen !== undefined ? isFullscreen : localFullscreen;
@@ -274,6 +276,18 @@ export const SurchargeCatalogModal: React.FC<SurchargeCatalogModalProps> = ({
               <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
               <span>Xu Hướng Mùa & Cố Vấn Giá</span>
             </button>
+
+            {onOpenFeeLibrary && (
+              <button
+                type="button"
+                onClick={onOpenFeeLibrary}
+                className="flex items-center space-x-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                title="Mở từ điển 215 phí logistics chuẩn quốc tế cho 10 phương thức vận tải"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Mở Thư Viện 215 Phí Chuẩn</span>
+              </button>
+            )}
 
             <button
               onClick={handleAddNew}

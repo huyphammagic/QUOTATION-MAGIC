@@ -74,7 +74,8 @@ import {
   Briefcase,
   ArrowUp,
   Landmark,
-  Banknote
+  Banknote,
+  BookOpen
 } from 'lucide-react';
 
 export interface SidebarProps {
@@ -145,6 +146,7 @@ export interface SidebarProps {
   onOpenSmartSurcharge?: () => void;
   onOpenExpenseFundingHub?: () => void;
   onOpenPayrollStudio?: () => void;
+  onOpenFeeLibrary?: () => void;
   pendingPersonalReimburseCount?: number;
   smartSurchargesCount?: number;
   dormantCustomersCount?: number;
@@ -246,6 +248,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSmartSurcharge,
   onOpenExpenseFundingHub,
   onOpenPayrollStudio,
+  onOpenFeeLibrary,
   pendingPersonalReimburseCount = 0,
   smartSurchargesCount = 0,
   dormantCustomersCount = 3,
@@ -753,6 +756,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       action: () => onOpenDecisionWorkspace && onOpenDecisionWorkspace(),
       isCore: false,
     },
+    {
+      id: 'master_fee_library',
+      label: activeLang === 'vi' ? 'Thư Viện Phí Chuẩn (215)' : 'Master Fee Library',
+      icon: BookOpen,
+      group: 'pricing',
+      action: () => onOpenFeeLibrary && onOpenFeeLibrary(),
+      isCore: true,
+    },
 
     // =========================================================================
     // LUỒNG 3: VẬN HÀNH & ĐIỀU HÀNH LÔ HÀNG (OPERATIONS & CONTROL TOWER)
@@ -1164,7 +1175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         title: activeLang === 'vi' ? '2. Biểu Cước & Trí Tuệ Giá' : '2. Pricing & Rates',
         icon: TrendingUp,
         items: allNavItems.filter(i => 
-          ['pricing_rates', 'exchange_rate_hub', 'pricing_search', 'competitor_radar', 'freight_rate_benchmarking'].includes(i.id)
+          ['pricing_rates', 'master_fee_library', 'exchange_rate_hub', 'pricing_search', 'competitor_radar', 'freight_rate_benchmarking'].includes(i.id)
         ),
       },
       {

@@ -1,6 +1,7 @@
 import { QuoteData, QuoteCurrency } from '../types/logistics';
 import { ensureUnicodeFonts, normalizeUnicode } from '../services/pdf/pdfFontLoader';
 import { buildQuotationDocumentModel, DocumentLanguage, DocumentChargeRow } from '../services/pdf/quotationDocumentModel';
+import { LEG_THEME } from './legTheme';
 
 /**
  * Layout configuration dynamically computed for quotation tables.
@@ -397,26 +398,26 @@ export async function exportQuoteToPdf(
     FREIGHT: {
       bannerTitle: `1. CƯỚC VẬN CHUYỂN CHẶNG CHÍNH (MAIN FREIGHT - ${model.shipment.mode})`,
       subtotalLabel: 'Tiểu kế Cước Vận Chuyển:',
-      bg: [239, 246, 255],
-      text: [29, 78, 216],
+      bg: LEG_THEME.FREIGHT.pdfBg,
+      text: LEG_THEME.FREIGHT.pdfText,
     },
     POL: {
       bannerTitle: `2. LOCAL CHARGE ĐẦU XUẤT (ORIGIN / POL CHARGES - ${model.shipment.pol || 'POL'})`,
       subtotalLabel: 'Tiểu kế Local Charge Đầu Xuất:',
-      bg: [240, 253, 250],
-      text: [13, 148, 136],
+      bg: LEG_THEME.POL.pdfBg,
+      text: LEG_THEME.POL.pdfText,
     },
     POD: {
       bannerTitle: `3. LOCAL CHARGE ĐẦU NHẬP (DESTINATION / POD CHARGES - ${model.shipment.pod || 'POD'})`,
       subtotalLabel: 'Tiểu kế Local Charge Đầu Nhập:',
-      bg: [254, 243, 199],
-      text: [180, 83, 9],
+      bg: LEG_THEME.POD.pdfBg,
+      text: LEG_THEME.POD.pdfText,
     },
     OTHER: {
       bannerTitle: '4. CÁC CHI PHÍ DỊCH VỤ KHÁC (OTHER SERVICES)',
       subtotalLabel: 'Tiểu kế Chi Phí Dịch Vụ Khác:',
-      bg: [240, 253, 244],
-      text: [21, 128, 61],
+      bg: LEG_THEME.OTHER.pdfBg,
+      text: LEG_THEME.OTHER.pdfText,
     },
   };
 

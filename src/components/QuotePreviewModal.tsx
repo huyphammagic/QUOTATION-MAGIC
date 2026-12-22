@@ -3,6 +3,7 @@ import { QuoteData, QuoteCurrency } from '../types/logistics';
 import { formatUSD, formatVND, formatNumber, formatExchangeRate } from '../utils/formatters';
 import { exportQuoteToPdf } from '../utils/exportPdf';
 import { exportQuoteToExcel } from '../utils/exportExcel';
+import { LEG_THEME } from '../utils/legTheme';
 import { X, Printer, FileDown, FileSpreadsheet, Ship, Building2, Coins, Loader2, Package } from 'lucide-react';
 
 interface QuotePreviewModalProps {
@@ -74,10 +75,10 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
   };
 
   const locBgMap = {
-    POL: 'bg-blue-50/70 text-blue-900 border-blue-200',
-    FREIGHT: 'bg-cyan-50/70 text-cyan-900 border-cyan-200',
-    POD: 'bg-indigo-50/70 text-indigo-900 border-indigo-200',
-    OTHER: 'bg-slate-100 text-slate-800 border-slate-300'
+    POL: LEG_THEME.POL.previewHeaderClass,
+    FREIGHT: LEG_THEME.FREIGHT.previewHeaderClass,
+    POD: LEG_THEME.POD.previewHeaderClass,
+    OTHER: LEG_THEME.OTHER.previewHeaderClass,
   };
 
   return (

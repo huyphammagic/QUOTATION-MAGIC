@@ -170,6 +170,7 @@ const DebitNoteManagementModal = lazyWithRetry(() => import('./components/debitN
 const StatementOfAccountModal = lazyWithRetry(() => import('./components/soa/StatementOfAccountModal').then(m => ({ default: m.StatementOfAccountModal })), 'StatementOfAccountModal');
 const ExpenseFundingHubModal = lazyWithRetry(() => import('./components/expense/ExpenseFundingHubModal').then(m => ({ default: m.ExpenseFundingHubModal })), 'ExpenseFundingHubModal');
 const PayrollStudioModal = lazyWithRetry(() => import('./components/payroll/PayrollStudioModal').then(m => ({ default: m.PayrollStudioModal })), 'PayrollStudioModal');
+const MasterFeeLibraryModal = lazyWithRetry(() => import('./components/feeLibrary/MasterFeeLibraryModal').then(m => ({ default: m.MasterFeeLibraryModal })), 'MasterFeeLibraryModal');
 const MultiOptionQuoteModal = lazyWithRetry(() => import('./components/pricing/MultiOptionQuoteModal').then(m => ({ default: m.MultiOptionQuoteModal })), 'MultiOptionQuoteModal');
 const RoutePresetModal = lazyWithRetry(() => import('./components/routePreset/RoutePresetModal').then(m => ({ default: m.RoutePresetModal })), 'RoutePresetModal');
 const HistoricalRateAdvisorModal = lazyWithRetry(() => import('./components/pricing/HistoricalRateAdvisorModal').then(m => ({ default: m.HistoricalRateAdvisorModal })), 'HistoricalRateAdvisorModal');
@@ -625,6 +626,7 @@ export default function App() {
   // Company vs Personal Account Expense & Reimbursement Hub
   const [isExpenseFundingHubOpen, setIsExpenseFundingHubOpen] = useState(false);
   const [isPayrollStudioOpen, setIsPayrollStudioOpen] = useState(false);
+  const [isMasterFeeLibraryOpen, setIsMasterFeeLibraryOpen] = useState(false);
   const [pendingPersonalReimburseCount, setPendingPersonalReimburseCount] = useState<number>(() => {
     try {
       const all = ShipmentDisbursementService.getAllDisbursements();
@@ -918,6 +920,7 @@ export default function App() {
     setIsSoaModalOpen(false);
     setIsExpenseFundingHubOpen(false);
     setIsPayrollStudioOpen(false);
+    setIsMasterFeeLibraryOpen(false);
     setIsMultiOptionQuoteModalOpen(false);
     setIsCustomer360Open(false);
     setIsAuthModalOpen(false);
@@ -1262,6 +1265,9 @@ export default function App() {
         break;
       case 'payroll_studio':
         setIsPayrollStudioOpen(true);
+        break;
+      case 'master_fee_library':
+        setIsMasterFeeLibraryOpen(true);
         break;
       case 'sys_profile':
         handleOpenCompanyProfile('profile');
@@ -2245,6 +2251,26 @@ export default function App() {
     showToast(`Đã thêm phụ phí [${surcharge.code}] vào báo giá hiện tại!`);
   };
 
+  const handleAddMultipleFeesToQuote = (newItems: LineItem[]) => {
+    if (!newItems || newItems.length === 0) return;
+    handleUpdateItems([...quote.items, ...newItems]);
+    showToast(`Đã thêm ${newItems.length} mã phí vào báo giá hiện tại!`);
+  };
+
+  const handleSaveSurchargesBatch = async (itemsToSave: SurchargeItem[]) => {
+    if (!itemsToSave || itemsToSave.length === 0) return;
+    try {
+      await Promise.all(itemsToSave.map((item) => saveSurchargeToFirestore(item)));
+      const updated = await getSurchargesFromFirestore();
+      setSurcharges(updated);
+      showToast(`Đã lưu ${itemsToSave.length} mã phí vào Danh mục Phụ phí công ty!`);
+    } catch (err: any) {
+      console.error('Lỗi khi lưu danh mục phụ phí:', err);
+      showToast(`Lỗi khi đồng bộ phụ phí lên Cloud: ${err?.message || 'Không thể đồng bộ'}`);
+      throw err;
+    }
+  };
+
   // Quote Metadata Changes
   const handleChangeQuoteMeta = (field: 'quoteNumber' | 'createdDate' | 'validityDate' | 'status', val: string) => {
     if (field === 'quoteNumber' && customerFormErrors.quoteNumber && val.trim()) {
@@ -3212,6 +3238,7 @@ export default function App() {
           onOpenShipmentWorkspace={() => navigateToRoute('ops_shipments')}
           onOpenExpenseFundingHub={() => navigateToRoute('expense_funding_hub')}
           onOpenPayrollStudio={() => navigateToRoute('payroll_studio')}
+          onOpenFeeLibrary={() => navigateToRoute('master_fee_library')}
           pendingPersonalReimburseCount={pendingPersonalReimburseCount}
           shipmentsCount={shipmentsCount}
           exceptionsCount={exceptionsCount}
@@ -3565,6 +3592,7 @@ export default function App() {
                           onOpenHistoricalRateAdvisor={() => setIsHistoricalRateAdvisorOpen(true)}
                           onOpenSmartSurcharge={() => setIsSmartSurchargeModalOpen(true)}
                           smartSurchargesCount={smartSurchargeAnalysis.unappliedCount}
+                          onOpenFeeLibrary={() => navigateToRoute('master_fee_library')}
                         />
                       </div>
                     </div>
@@ -3635,6 +3663,7 @@ export default function App() {
                         onOpenHistoricalRateAdvisor={() => setIsHistoricalRateAdvisorOpen(true)}
                         onOpenSmartSurcharge={() => setIsSmartSurchargeModalOpen(true)}
                         smartSurchargesCount={smartSurchargeAnalysis.unappliedCount}
+                        onOpenFeeLibrary={() => navigateToRoute('master_fee_library')}
                       />
                     </div>
 
@@ -3842,6 +3871,7 @@ export default function App() {
             onToggleFullscreen={handleToggleFullscreenTable}
             onNavigateToTable={handleOpenTableDirectly}
             savedQuotes={savedQuotes}
+            onOpenFeeLibrary={() => navigateToRoute('master_fee_library')}
           />
         </RouteErrorBoundary>
       )}
@@ -5081,6 +5111,22 @@ export default function App() {
               displayName: company.salesRepName || 'Kế toán / Quản trị',
               email: company.salesRepEmail || 'ops@logistics.vn',
             }}
+            activeLanguage={appLanguage}
+          />
+        </Suspense>
+      )}
+
+      {/* International Master Logistics Fee Library Modal (120+ fees) */}
+      {isMasterFeeLibraryOpen && (
+        <Suspense fallback={null}>
+          <MasterFeeLibraryModal
+            isOpen={isMasterFeeLibraryOpen}
+            onClose={() => setIsMasterFeeLibraryOpen(false)}
+            quote={quote}
+            companySurcharges={surcharges}
+            onAddItemsToQuote={handleAddMultipleFeesToQuote}
+            onSaveSurchargesBatch={handleSaveSurchargesBatch}
+            onOpenExpenseHub={() => navigateToRoute('expense_funding_hub')}
             activeLanguage={appLanguage}
           />
         </Suspense>

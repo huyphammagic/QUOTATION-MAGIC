@@ -196,6 +196,13 @@ export interface SurchargeItem {
   priceVnd: number;
   vatRate: number;
   currency: Currency;
+  // Optional company-level override metadata (non-breaking)
+  carrier?: string;
+  portCode?: string;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+  sourceMasterCode?: string;
+  notes?: string;
 }
 
 export interface CustomerInfo {

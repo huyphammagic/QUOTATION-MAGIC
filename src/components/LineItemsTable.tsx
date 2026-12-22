@@ -35,9 +35,13 @@ import {
   History,
   Check,
   CheckCheck,
-  RefreshCw
+  RefreshCw,
+  BookOpen,
+  ArrowUpDown,
+  ChevronRight
 } from 'lucide-react';
 import { LineItemsTableSkeletonRows, LineItemsTableShimmerBanner } from './LineItemsTableSkeleton';
+import { LEG_THEME, LEG_ORDER, LEG_ORDERED_LIST, getItemLocation } from '../utils/legTheme';
 
 interface PopularLocalChargePreset {
   code: string;
@@ -201,6 +205,7 @@ interface LineItemsTableProps {
   onOpenHistoricalRateAdvisor?: () => void;
   onOpenSmartSurcharge?: () => void;
   smartSurchargesCount?: number;
+  onOpenFeeLibrary?: () => void;
   // Perceived Performance Skeleton & Shimmer Props
   isLoading?: boolean;
   isReloading?: boolean;
@@ -228,6 +233,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
   onOpenHistoricalRateAdvisor,
   onOpenSmartSurcharge,
   smartSurchargesCount = 0,
+  onOpenFeeLibrary,
   isLoading = false,
   isReloading = false,
   isRecomputing = false,
@@ -243,6 +249,12 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('flat');
   const [activeLegFilter, setActiveLegFilter] = useState<ChargeLocation | 'ALL'>('ALL');
+  const [collapsedLegs, setCollapsedLegs] = useState<Record<ChargeLocation, boolean>>({
+    POL: false,
+    FREIGHT: false,
+    POD: false,
+    OTHER: false,
+  });
   const presetDropdownRef = useRef<HTMLDivElement>(null);
   const quickCopyDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -892,11 +904,53 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
     setDragOverPosition(null);
   };
 
-  // Grouped breakdown metrics
-  const polItems = useMemo(() => items.filter(i => (i.location || 'POL') === 'POL'), [items]);
-  const freightItems = useMemo(() => items.filter(i => i.location === 'FREIGHT' || (!i.location && i.category === 'FREIGHT')), [items]);
-  const podItems = useMemo(() => items.filter(i => i.location === 'POD'), [items]);
-  const otherItems = useMemo(() => items.filter(i => i.location === 'OTHER'), [items]);
+  // Grouped breakdown metrics (memoized single-pass friendly)
+  const itemIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    items.forEach((item, idx) => map.set(item.id, idx));
+    return map;
+  }, [items]);
+
+  const itemsByLocation = useMemo(() => {
+    const grouped: Record<ChargeLocation, LineItem[]> = {
+      POL: [],
+      FREIGHT: [],
+      POD: [],
+      OTHER: [],
+    };
+    items.forEach((item) => {
+      grouped[getItemLocation(item)].push(item);
+    });
+    return grouped;
+  }, [items]);
+
+  const polItems = itemsByLocation.POL;
+  const freightItems = itemsByLocation.FREIGHT;
+  const podItems = itemsByLocation.POD;
+  const otherItems = itemsByLocation.OTHER;
+
+  const isSortedByLeg = useMemo(() => {
+    if (items.length <= 1) return true;
+    for (let i = 1; i < items.length; i++) {
+      if (LEG_ORDER[getItemLocation(items[i])] < LEG_ORDER[getItemLocation(items[i - 1])]) {
+        return false;
+      }
+    }
+    return true;
+  }, [items]);
+
+  const handleSortByLeg = () => {
+    if (items.length <= 1 || isSortedByLeg) return;
+    const sorted = items
+      .map((item, idx) => ({ item, idx, order: LEG_ORDER[getItemLocation(item)] }))
+      .sort((a, b) => a.order - b.order || a.idx - b.idx)
+      .map((entry) => entry.item);
+    onUpdateItems(sorted);
+  };
+
+  const toggleLegCollapse = (loc: ChargeLocation) => {
+    setCollapsedLegs((prev) => ({ ...prev, [loc]: !prev[loc] }));
+  };
 
   const sumLocationUsd = (list: LineItem[]) => list.reduce((acc, i) => acc + (i.amountUsd || 0), 0);
   const sumLocationVnd = (list: LineItem[]) => list.reduce((acc, i) => acc + (i.amountVnd || 0), 0);
@@ -907,8 +961,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
     return items.filter(item => {
       // Leg filter
       if (activeLegFilter !== 'ALL') {
-        const itemLoc = item.location || (item.category === 'FREIGHT' ? 'FREIGHT' : 'POL');
-        if (itemLoc !== activeLegFilter) return false;
+        if (getItemLocation(item) !== activeLegFilter) return false;
       }
       // Search query
       if (searchQuery.trim()) {
@@ -925,76 +978,86 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
   // Helper render for single table row
   const renderRow = (item: LineItem, index: number, isGroupedView: boolean = false) => {
     const isLoss = item.costPrice !== undefined && item.costPrice > 0 && item.unitPrice < item.costPrice;
-    const itemLocation = item.location || (item.category === 'FREIGHT' ? 'FREIGHT' : 'POL');
-    const realIndex = items.findIndex((i) => i.id === item.id);
+    const itemLocation = getItemLocation(item);
+    const legTheme = LEG_THEME[itemLocation];
+    const realIndex = itemIndexMap.get(item.id) ?? index;
     const isFirst = realIndex === 0;
     const isLast = realIndex === items.length - 1;
     const isBeingDragged = draggedItemId === item.id;
     const isDragTarget = dragOverItemId === item.id;
     const isRowDiffGlowing = Boolean(diffGlowRows[item.id]);
+    const leadingCellTint = !isGroupedView && !isLoss && !isBeingDragged && !isDragTarget ? legTheme.cellTint : '';
 
     return (
       <tr 
         key={item.id} 
         onDragOver={(e) => handleDragOver(e, item.id)}
         onDrop={(e) => handleDrop(e, item.id)}
-        className={`group transition-all border-b border-slate-100 hover:bg-slate-50/80 ${
-          isLoss ? 'bg-rose-50/20' : ''
+        className={`group transition-colors border-b border-slate-100 ${legTheme.rowHover} ${
+          isLoss ? 'bg-rose-50/25' : ''
         } ${isBeingDragged ? 'opacity-30 bg-slate-100 border-dashed border-slate-400' : ''} ${
           isDragTarget && dragOverPosition === 'top' ? 'border-t-2 border-t-blue-600 bg-blue-50/30' : ''
         } ${
           isDragTarget && dragOverPosition === 'bottom' ? 'border-b-2 border-b-blue-600 bg-blue-50/30' : ''
         } ${isRowDiffGlowing ? 'diff-row-ripple' : ''}`}
       >
-        {/* Col 1: Thứ Tự & Kéo Thả / Di Chuyển Vị Trí */}
-        <td className="py-2 px-1 text-center align-middle w-16 text-slate-400 select-none relative">
-          {/* Laser vertical luminescence accent bar when row is updated */}
-          {isRowDiffGlowing && (
-            <div className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-blue-600 to-teal-500 rounded-r" />
-          )}
-          <div className="flex items-center justify-center gap-0.5">
+        {/* Col 1: Thứ Tự, Dải Màu Nhận Diện Chặng & Kéo Thả */}
+        <td className={`py-2 px-1 text-center align-middle w-[74px] text-slate-400 select-none relative ${leadingCellTint}`}>
+          {/* Semantic 3px leg bar along left edge (yields to diff glow when updated) */}
+          <div
+            aria-hidden="true"
+            className={`absolute left-0 top-0 bottom-0 pointer-events-none transition-colors ${
+              isRowDiffGlowing
+                ? 'w-1 bg-gradient-to-b from-blue-600 to-teal-500 rounded-r'
+                : `w-[3px] ${legTheme.barBg}`
+            }`}
+          />
+          <div className="flex items-center justify-center gap-0.5 pl-0.5">
             {/* Drag Handle */}
             <div
               draggable
               onDragStart={(e) => handleDragStart(e, item.id)}
               onDragEnd={handleDragEnd}
-              className="p-1 text-slate-300 group-hover:text-slate-600 hover:!text-slate-900 hover:bg-slate-200/80 rounded cursor-grab active:cursor-grabbing transition-colors"
+              className="p-1 text-slate-300 group-hover:text-slate-600 hover:!text-slate-900 hover:bg-white/80 rounded cursor-grab active:cursor-grabbing transition-colors"
               title="Kéo & thả để đổi vị trí dòng phí này lên/xuống"
             >
-              <GripVertical className="w-4 h-4" />
+              <GripVertical className="w-3.5 h-3.5" />
             </div>
 
-            {/* STT & Up/Down Arrows */}
+            {/* STT, Short Leg Code & Up/Down Arrows */}
             <div className="flex flex-col items-center">
               <button
                 type="button"
                 onClick={() => handleMoveItemById(item.id, 'up')}
                 disabled={isFirst}
-                className="p-0.5 text-slate-300 group-hover:text-slate-600 hover:!text-blue-600 hover:bg-blue-50 rounded disabled:opacity-20 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
+                className="p-0.5 text-slate-300 group-hover:text-slate-600 hover:!text-blue-600 hover:bg-white/80 rounded disabled:opacity-20 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
                 title="Di chuyển lên trên (1 dòng)"
               >
-                <ArrowUp className="w-3.5 h-3.5" />
+                <ArrowUp className="w-3 h-3" />
               </button>
 
-              <span className="font-mono text-xs font-bold text-slate-600 leading-none py-0.5" title={`Vị trí hiện tại: ${realIndex + 1}`}>
+              <span className="font-mono tabular-nums text-xs font-bold text-slate-700 leading-none py-0.5" title={`Vị trí hiện tại: ${realIndex + 1} · Chặng ${itemLocation}`}>
                 {realIndex + 1}
+              </span>
+              <span className={`font-mono text-[9px] font-bold tracking-wider leading-none ${legTheme.codeText}`}>
+                {legTheme.shortCode}
               </span>
 
               <button
                 type="button"
                 onClick={() => handleMoveItemById(item.id, 'down')}
                 disabled={isLast}
-                className="p-0.5 text-slate-300 group-hover:text-slate-600 hover:!text-blue-600 hover:bg-blue-50 rounded disabled:opacity-20 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
+                className="p-0.5 text-slate-300 group-hover:text-slate-600 hover:!text-blue-600 hover:bg-white/80 rounded disabled:opacity-20 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
                 title="Di chuyển xuống dưới (1 dòng)"
               >
-                <ArrowDown className="w-3.5 h-3.5" />
+                <ArrowDown className="w-3 h-3" />
               </button>
             </div>
           </div>
         </td>
 
         {/* Col 2: Diễn Giải / Tên Phí & Ghi Chú (Can wrap / break lines freely) */}
-        <td className="py-2.5 px-3 align-top min-w-[280px]">
+        <td className={`py-2.5 px-3 align-top min-w-[280px] ${leadingCellTint}`}>
           <div className="space-y-1.5 w-full">
             {/* Auto-wrapping multiline description */}
             <div className="relative">
@@ -1003,7 +1066,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
                 onChange={(e) => handleItemChange(item.id, 'description', e.target.value)}
                 placeholder="Nhập tên phí dịch vụ / mô tả chi tiết..."
                 rows={Math.max(1, Math.min(4, Math.ceil((item.description || '').length / 42)))}
-                className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-slate-50/70 hover:bg-slate-50 focus:bg-white rounded-lg border border-slate-200 focus:border-slate-800 focus:ring-1 focus:ring-slate-800 focus:outline-none transition-all resize-y min-h-[32px] leading-relaxed break-words"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white/90 hover:bg-white focus:bg-white rounded-lg border border-slate-200 focus:border-slate-800 focus:ring-1 focus:ring-slate-800 focus:outline-none transition-all resize-y min-h-[32px] leading-relaxed break-words"
               />
             </div>
 
@@ -1049,21 +1112,13 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
         </td>
 
         {/* Col 3: Chặng (Location) & Cách Tính (Basis) - Stacked to save horizontal space without overlap */}
-        <td className="py-2.5 px-2.5 align-top w-[145px]">
+        <td className={`py-2.5 px-2.5 align-top w-[145px] ${leadingCellTint}`}>
           <div className="space-y-1.5">
             {/* Chặng Selector */}
             <select
               value={itemLocation}
               onChange={(e) => handleItemChange(item.id, 'location', e.target.value as ChargeLocation)}
-              className={`w-full px-2 py-1 text-[11px] font-bold rounded-lg border focus:outline-none cursor-pointer ${
-                itemLocation === 'POL' 
-                  ? 'bg-slate-100 text-slate-800 border-slate-300'
-                  : itemLocation === 'FREIGHT'
-                  ? 'bg-blue-50 text-blue-800 border-blue-200'
-                  : itemLocation === 'POD'
-                  ? 'bg-teal-50 text-teal-800 border-teal-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}
+              className={`w-full px-2 py-1 text-[11px] font-bold rounded-lg border focus:outline-none cursor-pointer transition-colors ${legTheme.selectClass}`}
             >
               <option value="POL">1. POL (Xuất)</option>
               <option value="FREIGHT">2. FREIGHT (Chính)</option>
@@ -1343,6 +1398,28 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
               </button>
             </div>
 
+            {/* 1-Click Sort by Leg Sequence: POL -> FREIGHT -> POD -> OTHER */}
+            {items.length > 1 && (
+              <button
+                type="button"
+                onClick={handleSortByLeg}
+                disabled={isSortedByLeg}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  isSortedByLeg
+                    ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-default'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300 cursor-pointer'
+                }`}
+                title={
+                  isSortedByLeg
+                    ? 'Các dòng phí đã xếp đúng thứ tự POL → FREIGHT → POD → OTHER'
+                    : 'Sắp xếp tự động các dòng phí theo thứ tự POL → FREIGHT → POD → OTHER'
+                }
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                <span>{isSortedByLeg ? 'Đã xếp chặng' : 'Xếp theo chặng'}</span>
+              </button>
+            )}
+
             {/* Quick Toggle: Internal vs Client Presentation Mode */}
             <button
               type="button"
@@ -1506,13 +1583,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
                               <span className="font-bold text-slate-900 font-mono text-xs group-hover:text-blue-600 transition-colors">
                                 {preset.code}
                               </span>
-                              <span className={`text-[9px] font-bold px-1 py-0.2 rounded ${
-                                preset.location === 'POL' 
-                                  ? 'bg-slate-100 text-slate-700' 
-                                  : preset.location === 'POD' 
-                                  ? 'bg-teal-50 text-teal-800' 
-                                  : 'bg-blue-50 text-blue-700'
-                              }`}>
+                              <span className={`text-[9px] font-bold px-1 py-0.2 rounded ${LEG_THEME[preset.location].tagClass}`}>
                                 {preset.location}
                               </span>
                               <span className="text-slate-600 text-[11px] truncate">
@@ -1719,6 +1790,19 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
               </button>
             )}
 
+            {onOpenFeeLibrary && (
+              <button
+                type="button"
+                onClick={onOpenFeeLibrary}
+                className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 font-semibold text-xs px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                title="Mở Thư Viện 215 Phí Logistics Quốc Tế (10 phương thức, gói chuẩn 1-chạm & ma trận Incoterms 2020)"
+                id="btn-open-master-fee-library"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Thư Viện Phí Chuẩn</span>
+              </button>
+            )}
+
             {onOpenSurchargeCatalog && (
               <button
                 type="button"
@@ -1818,171 +1902,59 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
 
       </div>
 
-      {/* 2. Modern 4-Leg Interactive Summary Ribbon (No dead space, proportional grid) */}
+      {/* 2. Modern 4-Leg Interactive Summary Ribbon (Unified semantic colors: POL Emerald, FREIGHT Blue, POD Violet, OTHER Amber) */}
       <div className="px-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-        {/* POL */}
-        <button
-          type="button"
-          onClick={() => setActiveLegFilter(activeLegFilter === 'POL' ? 'ALL' : 'POL')}
-          className={`text-left rounded-xl p-2.5 border transition-all cursor-pointer ${
-            activeLegFilter === 'POL'
-              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-              : 'bg-slate-50/80 hover:bg-slate-100/80 border-slate-200/90 text-slate-800'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <div className="flex items-center gap-1.5">
-              <Anchor className={`w-3.5 h-3.5 ${activeLegFilter === 'POL' ? 'text-slate-300' : 'text-slate-600'}`} />
-              <span className="font-bold text-[11px]">1. Đầu Xuất (POL)</span>
-            </div>
-            <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-              activeLegFilter === 'POL' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200/80 text-slate-700'
-            }`}>
-              {polItems.length} mục
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            {isBusy ? (
-              <div className="h-4 w-20 rounded bg-slate-200/80 skeleton-shimmer my-0.5" />
-            ) : (
-              <div className="font-mono font-bold text-xs sm:text-sm">
-                {formatUSD(sumLocationUsd(polItems))}
-              </div>
-            )}
-            {showCostAndProfit && (
-              isBusy ? (
-                <div className="h-3.5 w-16 rounded bg-emerald-100/70 skeleton-shimmer my-0.5" />
-              ) : (
-                <div className={`font-mono text-[10px] ${activeLegFilter === 'POL' ? 'text-emerald-300' : 'text-emerald-700 font-semibold'}`}>
-                  Lãi: +{formatUSD(sumLocationProfitUsd(polItems))}
-                </div>
-              )
-            )}
-          </div>
-        </button>
+        {LEG_ORDERED_LIST.map((loc) => {
+          const theme = LEG_THEME[loc];
+          const locItems = itemsByLocation[loc];
+          const isActive = activeLegFilter === loc;
+          const LegIcon =
+            loc === 'POL' ? Anchor : loc === 'FREIGHT' ? Ship : loc === 'POD' ? MapPin : Compass;
 
-        {/* FREIGHT */}
-        <button
-          type="button"
-          onClick={() => setActiveLegFilter(activeLegFilter === 'FREIGHT' ? 'ALL' : 'FREIGHT')}
-          className={`text-left rounded-xl p-2.5 border transition-all cursor-pointer ${
-            activeLegFilter === 'FREIGHT'
-              ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
-              : 'bg-blue-50/50 hover:bg-blue-50/80 border-blue-200/90 text-blue-950'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <div className="flex items-center gap-1.5">
-              <Ship className={`w-3.5 h-3.5 ${activeLegFilter === 'FREIGHT' ? 'text-blue-300' : 'text-blue-600'}`} />
-              <span className="font-bold text-[11px]">2. Cước Chính (FREIGHT)</span>
-            </div>
-            <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-              activeLegFilter === 'FREIGHT' ? 'bg-blue-800 text-blue-200' : 'bg-blue-200/80 text-blue-800 font-bold'
-            }`}>
-              {freightItems.length} mục
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            {isBusy ? (
-              <div className="h-4 w-20 rounded bg-slate-200/80 skeleton-shimmer my-0.5" />
-            ) : (
-              <div className="font-mono font-bold text-xs sm:text-sm">
-                {formatUSD(sumLocationUsd(freightItems))}
-              </div>
-            )}
-            {showCostAndProfit && (
-              isBusy ? (
-                <div className="h-3.5 w-16 rounded bg-emerald-100/70 skeleton-shimmer my-0.5" />
-              ) : (
-                <div className={`font-mono text-[10px] ${activeLegFilter === 'FREIGHT' ? 'text-emerald-300' : 'text-emerald-700 font-semibold'}`}>
-                  Lãi: +{formatUSD(sumLocationProfitUsd(freightItems))}
+          return (
+            <button
+              key={loc}
+              type="button"
+              onClick={() => setActiveLegFilter(isActive ? 'ALL' : loc)}
+              className={`text-left rounded-xl p-2.5 border transition-colors cursor-pointer ${
+                isActive ? theme.cardActive : theme.cardInactive
+              }`}
+              title={`Lọc nhanh chỉ hiển thị các phí chặng ${theme.cardLabel}`}
+            >
+              <div className="flex items-center justify-between mb-1 gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <LegIcon className={`w-3.5 h-3.5 shrink-0 ${isActive ? theme.cardIconActive : theme.cardIconInactive}`} />
+                  <span className="font-bold text-[11px] truncate">{theme.cardLabel}</span>
                 </div>
-              )
-            )}
-          </div>
-        </button>
-
-        {/* POD */}
-        <button
-          type="button"
-          onClick={() => setActiveLegFilter(activeLegFilter === 'POD' ? 'ALL' : 'POD')}
-          className={`text-left rounded-xl p-2.5 border transition-all cursor-pointer ${
-            activeLegFilter === 'POD'
-              ? 'bg-teal-900 text-white border-teal-900 shadow-sm'
-              : 'bg-teal-50/50 hover:bg-teal-50/80 border-teal-200/90 text-teal-950'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <div className="flex items-center gap-1.5">
-              <MapPin className={`w-3.5 h-3.5 ${activeLegFilter === 'POD' ? 'text-teal-300' : 'text-teal-600'}`} />
-              <span className="font-bold text-[11px]">3. Đầu Nhập (POD)</span>
-            </div>
-            <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-              activeLegFilter === 'POD' ? 'bg-teal-800 text-teal-200' : 'bg-teal-100 text-teal-800 font-bold'
-            }`}>
-              {podItems.length} mục
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            {isBusy ? (
-              <div className="h-4 w-20 rounded bg-slate-200/80 skeleton-shimmer my-0.5" />
-            ) : (
-              <div className="font-mono font-bold text-xs sm:text-sm">
-                {formatUSD(sumLocationUsd(podItems))}
+                <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                  isActive ? theme.cardCountActive : theme.cardCountInactive
+                }`}>
+                  {locItems.length} mục
+                </span>
               </div>
-            )}
-            {showCostAndProfit && (
-              isBusy ? (
-                <div className="h-3.5 w-16 rounded bg-emerald-100/70 skeleton-shimmer my-0.5" />
-              ) : (
-                <div className={`font-mono text-[10px] ${activeLegFilter === 'POD' ? 'text-emerald-300' : 'text-emerald-700 font-semibold'}`}>
-                  Lãi: +{formatUSD(sumLocationProfitUsd(podItems))}
-                </div>
-              )
-            )}
-          </div>
-        </button>
-
-        {/* OTHER */}
-        <button
-          type="button"
-          onClick={() => setActiveLegFilter(activeLegFilter === 'OTHER' ? 'ALL' : 'OTHER')}
-          className={`text-left rounded-xl p-2.5 border transition-all cursor-pointer ${
-            activeLegFilter === 'OTHER'
-              ? 'bg-amber-900 text-white border-amber-900 shadow-sm'
-              : 'bg-amber-50/50 hover:bg-amber-50/80 border-amber-200/90 text-amber-950'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <div className="flex items-center gap-1.5">
-              <Compass className={`w-3.5 h-3.5 ${activeLegFilter === 'OTHER' ? 'text-amber-300' : 'text-amber-600'}`} />
-              <span className="font-bold text-[11px]">4. Dịch Vụ Khác (OTHER)</span>
-            </div>
-            <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-              activeLegFilter === 'OTHER' ? 'bg-amber-800 text-amber-200' : 'bg-amber-200/80 text-amber-800 font-bold'
-            }`}>
-              {otherItems.length} mục
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            {isBusy ? (
-              <div className="h-4 w-20 rounded bg-slate-200/80 skeleton-shimmer my-0.5" />
-            ) : (
-              <div className="font-mono font-bold text-xs sm:text-sm">
-                {formatUSD(sumLocationUsd(otherItems))}
+              <div className="flex items-baseline justify-between gap-2">
+                {isBusy ? (
+                  <div className="h-4 w-20 rounded bg-slate-200/80 skeleton-shimmer my-0.5" />
+                ) : (
+                  <div className="font-mono tabular-nums font-bold text-xs sm:text-sm">
+                    {formatUSD(sumLocationUsd(locItems))}
+                  </div>
+                )}
+                {showCostAndProfit && (
+                  isBusy ? (
+                    <div className="h-3.5 w-16 rounded bg-emerald-100/70 skeleton-shimmer my-0.5" />
+                  ) : (
+                    <div className={`font-mono tabular-nums text-[10px] ${
+                      isActive ? 'text-white/90 font-medium' : 'text-emerald-700 font-semibold'
+                    }`}>
+                      Lãi: +{formatUSD(sumLocationProfitUsd(locItems))}
+                    </div>
+                  )
+                )}
               </div>
-            )}
-            {showCostAndProfit && (
-              isBusy ? (
-                <div className="h-3.5 w-16 rounded bg-emerald-100/70 skeleton-shimmer my-0.5" />
-              ) : (
-                <div className={`font-mono text-[10px] ${activeLegFilter === 'OTHER' ? 'text-emerald-300' : 'text-emerald-700 font-semibold'}`}>
-                  Lãi: +{formatUSD(sumLocationProfitUsd(otherItems))}
-                </div>
-              )
-            )}
-          </div>
-        </button>
+            </button>
+          );
+        })}
       </div>
 
       {/* Warnings & Traceability Alert Ribbon */}
@@ -2048,7 +2020,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
           <thead>
             <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider">
               {/* STT & Kéo Thả / Di Chuyển */}
-              <th className="py-3 px-1 text-center w-16 shrink-0" title="Kéo thả hoặc bấm mũi tên để đổi vị trí thứ tự các dòng phí">
+              <th className="py-3 px-1 text-center w-[74px] shrink-0" title="Kéo thả hoặc bấm mũi tên để đổi vị trí thứ tự các dòng phí">
                 <div className="flex items-center justify-center gap-1">
                   <GripVertical className="w-3.5 h-3.5 text-slate-400" />
                   <span>STT</span>
@@ -2105,63 +2077,73 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
               />
             ) : viewMode === 'grouped' ? (
               <>
-                {(['POL', 'FREIGHT', 'POD', 'OTHER'] as ChargeLocation[]).map((loc) => {
-                  const groupItems = displayedItems.filter(i => (i.location || (i.category === 'FREIGHT' ? 'FREIGHT' : 'POL')) === loc);
+                {LEG_ORDERED_LIST.map((loc) => {
+                  const groupItems = displayedItems.filter((i) => getItemLocation(i) === loc);
                   if (activeLegFilter !== 'ALL' && activeLegFilter !== loc) return null;
 
-                  const locTitle = loc === 'POL' 
-                    ? '1. ĐẦU XUẤT (POL - Port of Loading)' 
-                    : loc === 'FREIGHT' 
-                    ? '2. CƯỚC CHẶNG CHÍNH (FREIGHT - Ocean / Air / Trucking)' 
-                    : loc === 'POD' 
-                    ? '3. ĐẦU NHẬP (POD - Port of Discharge)' 
-                    : '4. DỊCH VỤ KHÁC (OTHER - Thủ Tục, Giám Định, Kho)';
-
-                  const locBg = loc === 'POL'
-                    ? 'bg-slate-100/90 text-slate-800'
-                    : loc === 'FREIGHT'
-                    ? 'bg-blue-50 text-blue-900'
-                    : loc === 'POD'
-                    ? 'bg-teal-50 text-teal-900'
-                    : 'bg-amber-50 text-amber-900';
-
+                  const theme = LEG_THEME[loc];
+                  const isCollapsed = collapsedLegs[loc];
                   const subtotalUsd = sumLocationUsd(groupItems);
                   const subtotalVnd = sumLocationVnd(groupItems);
+                  const subtotalProfitUsd = sumLocationProfitUsd(groupItems);
 
                   return (
                     <React.Fragment key={loc}>
-                      {/* Section Header Row */}
-                      <tr className={`${locBg} font-bold border-y border-slate-200`}>
-                        <td colSpan={showCostAndProfit ? 4 : 3} className="py-2 px-3 uppercase tracking-wide text-[11px]">
-                          <div className="flex items-center gap-2">
-                            <span>{locTitle}</span>
-                            <span className="font-mono text-[10px] opacity-75">({groupItems.length} mục)</span>
+                      {/* Collapsible Section Header Row */}
+                      <tr
+                        onClick={() => toggleLegCollapse(loc)}
+                        className={`${theme.groupHeaderClass} font-bold border-y cursor-pointer transition-colors select-none`}
+                        title={isCollapsed ? `Mở rộng nhóm ${theme.cardLabel}` : `Thu gọn nhóm ${theme.cardLabel}`}
+                      >
+                        <td colSpan={showCostAndProfit ? 4 : 3} className="py-2 px-3 text-[11px] relative">
+                          <div aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-[3px] ${theme.barBg}`} />
+                          <div className="flex items-center gap-2 pl-1">
+                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${theme.groupMetaClass} ${isCollapsed ? '' : 'rotate-90'}`} />
+                            <span className="tracking-wide">{theme.groupTitle}</span>
+                            <span aria-hidden="true" className="opacity-40 font-normal">·</span>
+                            <span className={`font-mono tabular-nums text-[11px] font-semibold ${theme.groupMetaClass}`}>
+                              {groupItems.length} mục
+                            </span>
+                            {isCollapsed && (
+                              <span className="text-[10px] font-normal text-slate-500 ml-1">
+                                (Đã thu gọn)
+                              </span>
+                            )}
                           </div>
                         </td>
-                        <td className="py-2 px-2.5 text-right font-mono text-[11px]">
+                        <td className="py-2 px-2.5 text-right font-mono text-[11px]" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => handleOpenAddFeeModal(loc === 'FREIGHT' ? 'FREIGHT' : 'LOCAL_CHARGE', loc)}
-                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white/80 hover:bg-white text-slate-800 border border-slate-300 shadow-2xs transition cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white/90 hover:bg-white text-slate-800 border border-slate-300 shadow-2xs transition cursor-pointer whitespace-nowrap"
                           >
                             <Plus className="w-3 h-3" />
                             <span>Thêm vào chặng này</span>
                           </button>
                         </td>
-                        <td colSpan={showCostAndProfit ? 2 : 1} className="py-2 px-3 text-right font-mono font-bold text-xs">
-                          <span>{formatUSD(subtotalUsd)}</span>
-                          <span className="opacity-75 font-normal ml-2">({formatVND(subtotalVnd)})</span>
+                        <td colSpan={showCostAndProfit ? 2 : 1} className="py-2 px-3 text-right font-mono tabular-nums text-xs">
+                          <div className="flex flex-col items-end leading-tight">
+                            <div className="flex items-baseline gap-2">
+                              <span className="font-bold">{formatUSD(subtotalUsd)}</span>
+                              <span className="opacity-75 font-normal text-[11px]">({formatVND(subtotalVnd)})</span>
+                            </div>
+                            {showCostAndProfit && groupItems.length > 0 && (
+                              <span className="text-[10px] font-semibold text-emerald-700">
+                                Lãi nhóm: +{formatUSD(subtotalProfitUsd)}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2 px-2 text-center" />
                       </tr>
 
                       {/* Items inside this leg */}
-                      {groupItems.map((item, idx) => renderRow(item, items.indexOf(item), true))}
+                      {!isCollapsed && groupItems.map((item, idx) => renderRow(item, idx, true))}
 
-                      {groupItems.length === 0 && (
+                      {!isCollapsed && groupItems.length === 0 && (
                         <tr>
                           <td colSpan={showCostAndProfit ? 8 : 7} className="py-3 px-4 text-center text-slate-400 italic text-[11px] bg-slate-50/30">
-                            Chưa có dòng cước nào trong chặng này. Nhấp "Thêm vào chặng này" để thêm.
+                            Chưa có dòng cước nào trong chặng này. Nhấp &quot;Thêm vào chặng này&quot; để thêm.
                           </td>
                         </tr>
                       )}
@@ -2274,19 +2256,13 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
           <HelpCircle className="w-3.5 h-3.5 text-slate-400" />
           <span>Mẹo: Tên phí hỗ trợ xuống dòng tự động; giá cước hỗ trợ đổi tức thì giữa USD và VND.</span>
         </div>
-        <div className="flex items-center gap-3 font-medium">
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Cước chính
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" /> Phí xuất (POL)
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-teal-500 inline-block" /> Phí nhập (POD)
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Khác (OTHER)
-          </span>
+        <div className="flex flex-wrap items-center gap-3 font-medium">
+          {LEG_ORDERED_LIST.map((loc) => (
+            <span key={loc} className="flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full ${LEG_THEME[loc].dotBg} inline-block`} />
+              {LEG_THEME[loc].legendLabel}
+            </span>
+          ))}
         </div>
       </div>
 

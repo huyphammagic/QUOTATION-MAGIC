@@ -54,6 +54,7 @@ export type AppRouteId =
   | 'master_suppliers'
   | 'master_charges'
   | 'master_surcharges'
+  | 'master_fee_library'
   | 'master_ports'
   | 'master_containers'
   | 'master_incoterms'
