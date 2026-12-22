@@ -110,6 +110,26 @@ export async function getQuotationTemplates(): Promise<QuotationTemplate[]> {
   return local;
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, any> = {};
+    Object.entries(value as Record<string, any>).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    });
+    return out as T;
+  }
+  return value;
+}
+
+export function getCachedQuotationTemplates(): QuotationTemplate[] {
+  return getLocalTemplates();
+}
+
 export async function saveQuotationTemplate(template: QuotationTemplate): Promise<void> {
   const local = getLocalTemplates();
   const idx = local.findIndex(t => t.id === template.id);
@@ -132,13 +152,39 @@ export async function saveQuotationTemplate(template: QuotationTemplate): Promis
 
   try {
     const docRef = doc(db, COLLECTIONS.TEMPLATES, template.id);
+    const cleanTemplate = stripUndefinedDeep(template);
     await setDoc(docRef, {
-      ...template,
+      ...cleanTemplate,
       _updatedAt: serverTimestamp(),
     }, { merge: true });
   } catch (error) {
     console.warn('Firestore save template notice:', error);
   }
+}
+
+export async function deleteQuotationTemplate(templateId: string): Promise<boolean> {
+  const local = getLocalTemplates();
+  if (local.length <= 1) return false;
+  const target = local.find(t => t.id === templateId);
+  if (!target) return false;
+
+  let remaining = local.filter(t => t.id !== templateId);
+  if (target.isDefault && remaining.length > 0) {
+    remaining = remaining.map((t, i) => ({ ...t, isDefault: i === 0 }));
+  }
+  saveLocalTemplates(remaining);
+
+  if (db) {
+    try {
+      await deleteDoc(doc(db, COLLECTIONS.TEMPLATES, templateId));
+      if (target.isDefault && remaining.length > 0) {
+        await setDoc(doc(db, COLLECTIONS.TEMPLATES, remaining[0].id), { isDefault: true }, { merge: true });
+      }
+    } catch (error) {
+      console.warn('Firestore delete template notice:', error);
+    }
+  }
+  return true;
 }
 
 export async function setDefaultTemplate(templateId: string): Promise<void> {

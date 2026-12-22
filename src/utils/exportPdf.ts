@@ -1,6 +1,15 @@
-import { QuoteData, QuoteCurrency } from '../types/logistics';
-import { ensureUnicodeFonts, normalizeUnicode } from '../services/pdf/pdfFontLoader';
+import QRCode from 'qrcode';
+import { QuoteData } from '../types/logistics';
+import { QuotationTemplate } from '../types/quotationDocument';
+import { ensureUnicodeFonts } from '../services/pdf/pdfFontLoader';
 import { buildQuotationDocumentModel, DocumentLanguage, DocumentChargeRow } from '../services/pdf/quotationDocumentModel';
+import {
+  buildQuotationQrPayload,
+  hexToRgb,
+  resolveTemplateStyles,
+  WATERMARK_OPTIONS,
+} from '../data/quotationThemes';
+import { numberToVietnameseWords } from './numberToWords';
 import { LEG_THEME } from './legTheme';
 
 /**
@@ -221,15 +230,20 @@ export function removeVietnameseTones(str: string): string {
  * and maintains searchability and selectability.
  */
 export async function exportQuoteToPdf(
-  quote: QuoteData, 
+  quote: QuoteData,
   targetCurrency?: 'USD' | 'VND',
-  language: DocumentLanguage = 'bilingual'
+  language: DocumentLanguage = 'bilingual',
+  template?: QuotationTemplate | null
 ): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
   const model = buildQuotationDocumentModel(quote, targetCurrency, language);
   const isVnd = model.meta.isVnd;
+  const effectiveCurrency: 'USD' | 'VND' = isVnd ? 'VND' : 'USD';
+  const styles = resolveTemplateStyles(template);
+  const isCompact = styles.fontSizeScale === 'compact';
+  const isSpacious = styles.fontSizeScale === 'spacious';
 
   const doc = new jsPDF({
     orientation: 'p',
@@ -240,80 +254,132 @@ export async function exportQuoteToPdf(
   // 1. Embed and register Roboto Unicode fonts
   await ensureUnicodeFonts(doc);
 
-  const primaryColor = isVnd ? [6, 95, 70] : [22, 78, 99]; // Emerald for VND, Cyan for USD
-  const secondaryColor = [71, 85, 105]; // Slate
-  const lightBg = [241, 245, 249];
+  const primaryColor: [number, number, number] = template
+    ? hexToRgb(styles.primaryColor, isVnd ? [6, 95, 70] : [22, 78, 99])
+    : isVnd
+    ? [6, 95, 70]
+    : [22, 78, 99];
+  const accentColor: [number, number, number] = hexToRgb(styles.accentColor, primaryColor);
+  const lightBg: [number, number, number] = template
+    ? hexToRgb(styles.lightBgColor, [241, 245, 249])
+    : [241, 245, 249];
 
-  // 2. Top Decorative Bar
+  // 2. Top Decorative Bar (Dual brand tone)
   doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.rect(0, 0, 210, 6, 'F');
+  doc.rect(0, 0, 168, isCompact ? 4 : 5.5, 'F');
+  doc.setFillColor(accentColor[0], accentColor[1], accentColor[2]);
+  doc.rect(168, 0, 42, isCompact ? 4 : 5.5, 'F');
 
-  // 3. Company Header (100% Vietnamese diacritics preserved)
+  // 3. Company Header (100% Vietnamese diacritics preserved + optional Brand Kit Logo)
+  let headerTextX = 14;
+  if (styles.logoDataUrl && template?.sections.header.showLogo !== false) {
+    try {
+      const imgType = styles.logoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(styles.logoDataUrl, imgType, 14, isCompact ? 7 : 9, 20, 14, undefined, 'FAST');
+      headerTextX = 37;
+    } catch {
+      headerTextX = 14;
+    }
+  }
+
   const companyName = model.company.name || 'LOGISTICS & FREIGHT FORWARDING';
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(isCompact ? 11.5 : 13);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text(companyName, 14, 16);
+  doc.text(companyName, headerTextX, isCompact ? 12 : 15, { maxWidth: 196 - headerTextX });
 
-  let currentHeaderY = 21;
-  if (model.company.englishName) {
+  let currentHeaderY = isCompact ? 16.5 : 20;
+  if (model.company.englishName && template?.sections.header.showEnglishName !== false) {
     doc.setFont('Roboto', 'italic');
-    doc.setFontSize(8);
+    doc.setFontSize(isCompact ? 7 : 7.8);
     doc.setTextColor(100, 116, 139);
-    doc.text(model.company.englishName, 14, currentHeaderY);
-    currentHeaderY += 4.5;
+    doc.text(model.company.englishName, headerTextX, currentHeaderY, { maxWidth: 196 - headerTextX });
+    currentHeaderY += isCompact ? 3.5 : 4.2;
   }
 
   doc.setFont('Roboto', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(isCompact ? 7 : 7.6);
   doc.setTextColor(71, 85, 105);
 
   if (model.company.address) {
-    doc.text(`Địa chỉ / Address: ${model.company.address}`, 14, currentHeaderY, { maxWidth: 182 });
-    currentHeaderY += 4.5;
+    doc.text(`Địa chỉ / Address: ${model.company.address}`, headerTextX, currentHeaderY, { maxWidth: 196 - headerTextX });
+    currentHeaderY += isCompact ? 3.5 : 4.2;
   }
 
   const contactParts = [
-    model.company.taxId ? `MST / Tax ID: ${model.company.taxId}` : '',
-    model.company.phone ? `Hotline / Tel: ${model.company.phone}` : '',
+    model.company.taxId ? `MST: ${model.company.taxId}` : '',
+    model.company.phone ? `Tel: ${model.company.phone}` : '',
     model.company.email ? `Email: ${model.company.email}` : '',
   ].filter(Boolean).join(' | ');
 
   if (contactParts) {
-    doc.text(contactParts, 14, currentHeaderY, { maxWidth: 182 });
-    currentHeaderY += 4.5;
+    doc.text(contactParts, headerTextX, currentHeaderY, { maxWidth: 196 - headerTextX });
+    currentHeaderY += isCompact ? 3.5 : 4.2;
   }
 
-  if (model.company.website) {
-    doc.text(`Website: ${model.company.website}`, 14, currentHeaderY, { maxWidth: 182 });
-    currentHeaderY += 4.5;
+  if (model.company.website && !isCompact) {
+    doc.text(`Website: ${model.company.website}`, headerTextX, currentHeaderY, { maxWidth: 196 - headerTextX });
+    currentHeaderY += 4;
   }
 
-  currentHeaderY += 1;
+  currentHeaderY = Math.max(currentHeaderY, headerTextX > 14 ? 25 : currentHeaderY);
   doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.5);
+  doc.setLineWidth(0.4);
   doc.line(14, currentHeaderY, 196, currentHeaderY);
 
   // 4. Title & Quote Metadata
-  const titleY = currentHeaderY + 7;
+  const titleY = currentHeaderY + (isCompact ? 5.2 : 6.5);
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text(model.meta.documentTitle, 14, titleY, { maxWidth: 182 });
+  doc.setFontSize(isCompact ? 11.5 : 13.5);
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  const docTitle = template?.sections.header.titleVi || model.meta.documentTitle;
+  doc.text(docTitle, 14, titleY, { maxWidth: 182 });
 
-  doc.setFontSize(8.5);
+  doc.setFontSize(isCompact ? 7.2 : 8);
   doc.setFont('Roboto', 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text(`Mã báo giá / Quote Ref: ${model.meta.quoteNumber}`, 14, titleY + 5.5);
-  doc.text(`Ngày / Date: ${model.meta.createdDate}`, 78, titleY + 5.5);
-  doc.text(`Hiệu lực: ${model.meta.validityDate || '15 ngày'}`, 122, titleY + 5.5, { maxWidth: 36 });
+  doc.text(`Mã BG: ${model.meta.quoteNumber}`, 14, titleY + (isCompact ? 4.2 : 5));
+  doc.text(`Ngày: ${model.meta.createdDate}`, 70, titleY + (isCompact ? 4.2 : 5));
+  doc.text(`Hiệu lực: ${model.meta.validityDate || '15 ngày'}`, 112, titleY + (isCompact ? 4.2 : 5), { maxWidth: 44 });
 
   doc.setFont('Roboto', 'bold');
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text(`Đồng tiền / Currency: ${model.meta.currency}`, 196, titleY + 5.5, { align: 'right' });
+  doc.text(`Đồng tiền: ${model.meta.currency}`, 196, titleY + (isCompact ? 4.2 : 5), { align: 'right' });
+
+  // 4b. Signature Route Strip (POL ---> Transit / Carrier / FT ---> POD + Incoterm)
+  let postTitleY = titleY + (isCompact ? 6.8 : 8.5);
+  if (styles.showRouteStrip) {
+    const stripH = isCompact ? 10 : 12;
+    doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+    doc.roundedRect(14, postTitleY, 182, stripH, 1.5, 1.5, 'F');
+
+    doc.setTextColor(226, 232, 240);
+    doc.setFont('Roboto', 'normal');
+    doc.setFontSize(6.2);
+    doc.text('CẢNG ĐI (POL)', 18, postTitleY + (isCompact ? 3.2 : 3.8));
+    doc.text(`CẢNG ĐÍCH (POD) • ${model.terms.incoterm} 2020`, 192, postTitleY + (isCompact ? 3.2 : 3.8), { align: 'right' });
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Roboto', 'bold');
+    doc.setFontSize(isCompact ? 7.8 : 8.6);
+    doc.text(model.shipment.pol || 'Origin', 18, postTitleY + (isCompact ? 7.2 : 8.5), { maxWidth: 66 });
+    doc.text(model.shipment.pod || 'Destination', 192, postTitleY + (isCompact ? 7.2 : 8.5), { align: 'right', maxWidth: 66 });
+
+    const midParts = [
+      model.shipment.mode.replace('_', ' '),
+      quote.shipment.transitTime ? `T/T: ${quote.shipment.transitTime}` : '',
+      quote.shipment.freeTime ? `FT: ${quote.shipment.freeTime}` : '',
+    ].filter(Boolean).join('  •  ');
+    doc.setFont('Roboto', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(224, 242, 254);
+    doc.text(midParts, 105, postTitleY + (isCompact ? 6.2 : 7.2), { align: 'center', maxWidth: 60 });
+
+    postTitleY += stripH + (isCompact ? 2.5 : 3.5);
+  }
 
   // 5. Customer & Shipment Boxes (Two-column layout strictly within 14mm - 196mm)
-  const y = titleY + 9;
+  const y = postTitleY;
   const boxWidth = 89;
   const rightBoxX = 107;
 
@@ -524,6 +590,18 @@ export async function exportQuoteToPdf(
 
   const totalColHeader = isVnd ? 'TỔNG (VND)' : 'TỔNG (USD)';
 
+  const pdfTableTheme: 'grid' | 'striped' | 'plain' = styles.tableTheme || 'grid';
+  const scaledFontSize = isCompact
+    ? Math.max(6.2, layout.fontSize - 0.5)
+    : isSpacious
+    ? layout.fontSize + 0.5
+    : layout.fontSize;
+  const scaledPadding = isCompact
+    ? { top: 1.0, right: 1.1, bottom: 1.0, left: 1.1 }
+    : isSpacious
+    ? { top: 2.3, right: 1.8, bottom: 2.3, left: 1.8 }
+    : layout.cellPadding;
+
   autoTable(doc, {
     startY: sectionTitleY + 3.5,
     head: [[
@@ -538,31 +616,31 @@ export async function exportQuoteToPdf(
       totalColHeader
     ]],
     body: tableBody,
-    theme: 'grid',
+    theme: pdfTableTheme,
     styles: {
       font: 'Roboto',
       fontStyle: 'normal',
-      fontSize: layout.fontSize,
-      cellPadding: layout.cellPadding,
+      fontSize: scaledFontSize,
+      cellPadding: scaledPadding,
       overflow: 'linebreak',
       valign: 'middle',
       textColor: [30, 41, 59],
       lineColor: [226, 232, 240],
-      lineWidth: 0.15,
+      lineWidth: pdfTableTheme === 'plain' ? 0.1 : 0.15,
     },
     headStyles: {
-      fillColor: [15, 23, 42],
+      fillColor: primaryColor,
       textColor: [255, 255, 255],
-      fontSize: layout.headFontSize,
+      fontSize: isCompact ? layout.headFontSize - 0.4 : layout.headFontSize,
       font: 'Roboto',
       fontStyle: 'bold',
       halign: 'center',
       valign: 'middle',
       cellPadding: {
-        top: layout.cellPadding.top + 0.4,
-        right: layout.cellPadding.right,
-        bottom: layout.cellPadding.bottom + 0.4,
-        left: layout.cellPadding.left,
+        top: scaledPadding.top + 0.4,
+        right: scaledPadding.right,
+        bottom: scaledPadding.bottom + 0.4,
+        left: scaledPadding.left,
       },
     },
     columnStyles: {
@@ -576,7 +654,7 @@ export async function exportQuoteToPdf(
       7: { halign: 'right', cellWidth: layout.columnWidths.vatAmount },
       8: { halign: 'right', cellWidth: layout.columnWidths.total, fontStyle: 'bold' },
     },
-    margin: { left: 14, right: 14, top: 16, bottom: 20 },
+    margin: { left: 14, right: 14, top: isCompact ? 10 : 14, bottom: isCompact ? 14 : 18 },
     pageBreak: 'auto',
   });
 
@@ -622,6 +700,13 @@ export async function exportQuoteToPdf(
     doc.text(`* Quy đổi tương đương USD: ~ ${model.charges.equivalentUsdFormatted}`, 14, totalsY + 11, { maxWidth: 88 });
   } else if (model.charges.equivalentVndFormatted) {
     doc.text(`* Tổng thanh toán quy đổi VND: ~ ${model.charges.equivalentVndFormatted}`, 14, totalsY + 11, { maxWidth: 88 });
+  }
+  if (styles.showAmountInWords) {
+    doc.setFont('Roboto', 'italic');
+    doc.setFontSize(7.0);
+    doc.setTextColor(71, 85, 105);
+    const wordsText = `Bằng chữ (VND): ${numberToVietnameseWords(Math.round(quote.grandTotalVnd || 0))}`;
+    doc.text(wordsText, 14, totalsY + 16.5, { maxWidth: 88 });
   }
 
   // 8. Terms & Conditions Block
@@ -669,9 +754,20 @@ export async function exportQuoteToPdf(
       bankText = `Ngân hàng: ${model.company.bankName} | Số TK: ${model.company.bankAccountNo} | Chủ TK: ${model.company.bankAccountHolder}`;
     }
 
-    const splitBank = doc.splitTextToSize(bankText, 182);
+    const qrReserveWidth = styles.showQrCode ? 26 : 0;
+    const splitBank = doc.splitTextToSize(bankText, 182 - qrReserveWidth);
     doc.text(splitBank, 14, nextY + 4.2);
-    nextY += 4.2 + splitBank.length * 3.8;
+
+    if (styles.showQrCode) {
+      try {
+        const qrPayload = buildQuotationQrPayload(quote, effectiveCurrency, styles.qrMode);
+        const qrDataUrl = await QRCode.toDataURL(qrPayload, { width: 160, margin: 1, errorCorrectionLevel: 'M' });
+        doc.addImage(qrDataUrl, 'PNG', 174, nextY - 2, 20, 20, undefined, 'FAST');
+      } catch {
+        // Safely skip QR if canvas unavailable
+      }
+    }
+    nextY += Math.max(4.2 + splitBank.length * 3.8, styles.showQrCode ? 19 : 0);
   }
 
   // Check page overflow for Signatures
@@ -713,8 +809,25 @@ export async function exportQuoteToPdf(
   doc.setTextColor(100, 116, 139);
   doc.text(model.signatures.companySub, rightX, signY + 4, { maxWidth: colWidth });
 
-  // Signature line position (after signature space)
-  const signerY = signY + 22;
+  // Signature line position (after signature space + optional Brand Kit signature/stamp)
+  if (styles.stampDataUrl) {
+    try {
+      const stampType = styles.stampDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(styles.stampDataUrl, stampType, rightX + 2, signY + 5, 16, 16, undefined, 'FAST');
+    } catch {
+      // ignore invalid stamp
+    }
+  }
+  if (styles.signatureDataUrl) {
+    try {
+      const sigType = styles.signatureDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(styles.signatureDataUrl, sigType, rightX + 18, signY + 6, 30, 14, undefined, 'FAST');
+    } catch {
+      // ignore invalid signature
+    }
+  }
+
+  const signerY = signY + (isCompact ? 18 : 22);
 
   // Left Signer
   doc.setFont('Roboto', 'bold');
@@ -762,17 +875,44 @@ export async function exportQuoteToPdf(
     doc.text(`Email: ${model.signatures.companyEmail}`, rightX, curRightY, { maxWidth: colWidth });
   }
 
-  // 10. Running Page Footers (Trang X / Y)
+  // 10. Watermark + Running Page Footers (Trang X / Y)
+  const wmOpt = WATERMARK_OPTIONS.find((w) => w.value === styles.watermark);
+  const wmText = styles.customWatermarkText?.trim() || (wmOpt ? wmOpt.text : '');
   const totalPages = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
+
+    if (wmText && styles.watermark !== 'NONE') {
+      try {
+        const GState = (doc as any).GState;
+        if (GState) {
+          doc.saveGraphicsState();
+          doc.setGState(new GState({ opacity: 0.08 }));
+        }
+        const wmRgb = hexToRgb(wmOpt?.colorHex || '#64748b');
+        doc.setTextColor(wmRgb[0], wmRgb[1], wmRgb[2]);
+        doc.setFont('Roboto', 'bold');
+        doc.setFontSize(54);
+        doc.text(wmText.toUpperCase(), 105, 160, { align: 'center', angle: 28 });
+        if (GState) {
+          doc.restoreGraphicsState();
+        }
+      } catch {
+        // Safely skip watermark if GState unavailable
+      }
+    }
+
     doc.setFontSize(6.5);
     doc.setFont('Roboto', 'normal');
     doc.setTextColor(148, 163, 184);
 
-    const footerLeft = `Hệ thống Báo giá LogiQuote - Số: ${model.meta.quoteNumber} - Ngày: ${model.meta.createdDate}`;
-    doc.text(footerLeft, 14, 290, { maxWidth: 140 });
-    doc.text(`Trang / Page ${i} / ${totalPages}`, 196, 290, { align: 'right' });
+    const footerLeft = template?.sections.footer.customFooterText
+      ? `${template.sections.footer.customFooterText} — ${model.meta.quoteNumber}`
+      : `Hệ thống Báo giá LogiQuote - Số: ${model.meta.quoteNumber} - Ngày: ${model.meta.createdDate}`;
+    doc.text(footerLeft, 14, 290, { maxWidth: 145 });
+    if (template?.sections.footer.showPageNumbers !== false) {
+      doc.text(`Trang / Page ${i} / ${totalPages}`, 196, 290, { align: 'right' });
+    }
   }
 
   // 11. Save and trigger browser download

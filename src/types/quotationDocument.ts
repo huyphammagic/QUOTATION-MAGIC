@@ -34,6 +34,17 @@ export type QuotationDocumentStatus =
 export type DocumentVisibility = 'INTERNAL' | 'CUSTOMER_VISIBLE' | 'SUPPLIER_VISIBLE';
 export type DocumentEntityType = 'QUOTATION' | 'CUSTOMER' | 'CONTRACT' | 'RFQ' | 'SUPPORTING';
 
+export type QuotationThemePresetId =
+  | 'EXECUTIVE_NAVY'
+  | 'MODERN_MARITIME'
+  | 'MINIMALIST_CLEAN'
+  | 'BILINGUAL_EXPORT'
+  | 'COMPACT_ONE_PAGE';
+
+export type QuotationWatermarkMode = 'NONE' | 'DRAFT' | 'CONFIDENTIAL' | 'APPROVED';
+export type QuotationQrMode = 'QUOTE_REF' | 'BANK_PAYMENT' | 'CONTACT_CARD';
+export type QuotationHeaderStyle = 'corporate' | 'gradient' | 'minimal' | 'split';
+
 export interface TemplateStyleConfig {
   primaryColor: string;       // E.g. '#164e63'
   secondaryColor: string;     // E.g. '#475569'
@@ -44,6 +55,20 @@ export interface TemplateStyleConfig {
   tableTheme: 'grid' | 'striped' | 'plain';
   showBorders: boolean;
   headerHeightMm?: number;
+  // Executive Quotation Template Studio extensions (all optional for backward compatibility)
+  themePreset?: QuotationThemePresetId;
+  headerStyle?: QuotationHeaderStyle;
+  showRouteStrip?: boolean;
+  showQrCode?: boolean;
+  qrMode?: QuotationQrMode;
+  showAmountInWords?: boolean;
+  showLegAccentBars?: boolean;
+  watermark?: QuotationWatermarkMode;
+  customWatermarkText?: string;
+  logoDataUrl?: string;
+  signatureDataUrl?: string;
+  stampDataUrl?: string;
+  borderRadiusStyle?: 'sharp' | 'rounded' | 'soft';
 }
 
 export interface TemplateSectionSettings {
