@@ -321,19 +321,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
         };
   });
 
+  // Keep latest pinnedIds in a ref to compare cleanly inside async listeners without updater side effects
+  const pinnedIdsRef = useRef<string[]>(pinnedIds);
+  useEffect(() => {
+    pinnedIdsRef.current = pinnedIds;
+  }, [pinnedIds]);
+
   // Listen for favorite and UI preference updates across Cloud Vault & Firestore
   useEffect(() => {
+    const areArraysEqual = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((val, idx) => val === b[idx]);
+
     const handleFavoritesChanged = (e: any) => {
       if (Array.isArray(e.detail)) {
-        setPinnedIds(e.detail);
+        const nextPinned = e.detail as string[];
+        setPinnedIds(current => (areArraysEqual(current, nextPinned) ? current : nextPinned));
       }
     };
 
     const handleVaultHydratedOrUpdated = (e: any) => {
       if (!e.detail || e.detail.key === 'ui_preferences' || Array.isArray(e.detail.updatedKeys)) {
-        setPinnedIds(loadSavedPinnedFavorites());
-        setExpandedGroups(loadSavedExpandedGroups());
-        setIsMinimalMode(loadSavedSidebarMinimalMode());
+        const savedPinned = loadSavedPinnedFavorites();
+        setPinnedIds(current => (areArraysEqual(current, savedPinned) ? current : savedPinned));
+
+        const savedExpanded = loadSavedExpandedGroups();
+        if (Object.keys(savedExpanded).length > 0) {
+          setExpandedGroups(current => {
+            const changed = Object.keys(savedExpanded).some(k => current[k] !== savedExpanded[k]);
+            return changed ? { ...current, ...savedExpanded } : current;
+          });
+        }
+
+        const savedMinimal = loadSavedSidebarMinimalMode();
+        setIsMinimalMode(current => (current === savedMinimal ? current : savedMinimal));
       }
     };
 
@@ -345,27 +365,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (!prefs) return;
       if (Array.isArray(prefs.pinnedNavIds)) {
         const nextPinned = prefs.pinnedNavIds;
-        let shouldPersist = false;
-        setPinnedIds(current => {
-          const isDiff = current.length !== nextPinned.length ||
-            !current.every((id, idx) => id === nextPinned[idx]);
-          if (isDiff) {
-            shouldPersist = true;
-            return nextPinned;
-          }
-          return current;
-        });
-        if (shouldPersist) {
-          queueMicrotask(() => {
-            updateUiPreferences({ pinnedNavIds: nextPinned });
-          });
+        if (!areArraysEqual(pinnedIdsRef.current, nextPinned)) {
+          pinnedIdsRef.current = nextPinned;
+          setPinnedIds(nextPinned);
+          updateUiPreferences({ pinnedNavIds: nextPinned });
         }
       }
       if (prefs.sidebarMinimalMode !== undefined) {
-        setIsMinimalMode(prefs.sidebarMinimalMode);
+        const nextMinimal = prefs.sidebarMinimalMode;
+        setIsMinimalMode(current => (current === nextMinimal ? current : nextMinimal));
       }
       if (prefs.expandedGroups) {
-        setExpandedGroups(prev => ({ ...prev, ...prefs.expandedGroups }));
+        const nextExpanded = prefs.expandedGroups;
+        setExpandedGroups(prev => {
+          const changed = Object.keys(nextExpanded).some(k => prev[k] !== nextExpanded[k]);
+          return changed ? { ...prev, ...nextExpanded } : prev;
+        });
       }
     });
 

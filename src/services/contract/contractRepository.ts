@@ -380,11 +380,22 @@ export async function createNewContractVersion(
 }
 
 /**
- * Delete a Contract (Safe soft delete / purge)
+ * Delete a Contract (Safe soft delete honoring zero-hard-delete Firestore rules)
  */
 export async function deleteContract(contractId: string): Promise<void> {
   if (!db || !contractId) return;
-  await deleteDoc(doc(db, COLLECTIONS.CONTRACTS, contractId));
+  const now = new Date().toISOString();
+  await setDoc(
+    doc(db, COLLECTIONS.CONTRACTS, contractId),
+    {
+      _deleted: true,
+      isDeleted: true,
+      status: 'CANCELLED',
+      deletedAt: now,
+      updatedAt: now,
+    },
+    { merge: true }
+  );
   invalidateContractsCache();
 }
 
@@ -701,7 +712,10 @@ export function subscribeToContracts(onUpdate: (contracts: ContractItem[]) => vo
     return onSnapshot(q, (snapshot) => {
       const items: ContractItem[] = [];
       snapshot.forEach(docSnap => {
-        items.push({ ...docSnap.data() as ContractItem, id: docSnap.id });
+        const data = docSnap.data() as any;
+        if (data?._deleted !== true && data?.isDeleted !== true && !isSyntheticRecord(data)) {
+          items.push({ ...data as ContractItem, id: docSnap.id });
+        }
       });
       syncHealthService.reportListenerEvent(listenerId, 'Contract', items.length);
       onUpdate(items);

@@ -81,31 +81,24 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
   onOpenDecisionWorkspace,
   isVi = true,
 }) => {
-  if (!isOpen || !action) return null;
-
-  const t = isVi ? ACTION_CENTER_I18N.vi : ACTION_CENTER_I18N.en;
-
   // Local state for interactive operations
-  const [currentStatus, setCurrentStatus] = useState<DeadlineStatus>(action.status);
-  const [waitingReason, setWaitingReason] = useState<ActionWaitingReason>(action.waitingReason || 'NONE');
-  const [waitingNote, setWaitingNote] = useState<string>(action.waitingReasonNote || '');
+  const [currentStatus, setCurrentStatus] = useState<DeadlineStatus>(action?.status || 'OPEN');
+  const [waitingReason, setWaitingReason] = useState<ActionWaitingReason>(action?.waitingReason || 'NONE');
+  const [waitingNote, setWaitingNote] = useState<string>(action?.waitingReasonNote || '');
   const [completionNote, setCompletionNote] = useState<string>('');
-  const [subtasks, setSubtasks] = useState<ActionSubtask[]>(action.subtasks || []);
+  const [subtasks, setSubtasks] = useState<ActionSubtask[]>(action?.subtasks || []);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState<string>('');
-  const [assignedToName, setAssignedToName] = useState<string>(action.assignedToName || '');
-  const [assignedToUid, setAssignedToUid] = useState<string>(action.assignedTo || '');
+  const [assignedToName, setAssignedToName] = useState<string>(action?.assignedToName || '');
+  const [assignedToUid, setAssignedToUid] = useState<string>(action?.assignedTo || '');
   const [activeSubTab, setActiveSubTab] = useState<'EXECUTE' | 'SUBTASKS' | 'FOLLOW_UP' | 'AUDIT'>('EXECUTE');
   const [auditLogs, setAuditLogs] = useState<DeadlineAuditLog[]>([]);
   const [touchpoints, setTouchpoints] = useState<FollowUpTouchpointRecord[]>([]);
   const [isLogTouchpointOpen, setIsLogTouchpointOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showWaitingForm, setShowWaitingForm] = useState(action.status === 'WAITING');
+  const [showWaitingForm, setShowWaitingForm] = useState(action?.status === 'WAITING');
   const [showCompletionForm, setShowCompletionForm] = useState(false);
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
   const [showReassignForm, setShowReassignForm] = useState(false);
-
-  // Time remaining calculation
-  const timeInfo = calculateTimeRemaining(action.dueAt, action.snoozedUntil);
 
   useEffect(() => {
     if (action) {
@@ -130,6 +123,13 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
       getBusinessActionTouchpoints(action.id, companyId).then(setTouchpoints);
     }
   }, [activeSubTab, action?.id, companyId]);
+
+  if (!isOpen || !action) return null;
+
+  const t = isVi ? ACTION_CENTER_I18N.vi : ACTION_CENTER_I18N.en;
+
+  // Time remaining calculation
+  const timeInfo = calculateTimeRemaining(action.dueAt, action.snoozedUntil);
 
   // Subtask progress
   const totalSubtasks = subtasks.length;

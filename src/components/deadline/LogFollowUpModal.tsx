@@ -39,16 +39,12 @@ export const LogFollowUpModal: React.FC<LogFollowUpModalProps> = ({
   onSuccess,
   isVi = true,
 }) => {
-  if (!isOpen || !action) return null;
-
-  const t = isVi ? FOLLOW_UP_CONTROL_I18N.vi : FOLLOW_UP_CONTROL_I18N.en;
-
   const [channel, setChannel] = useState<FollowUpChannel>('CALL');
   const [sentiment, setSentiment] = useState<CustomerSentiment>(
-    action.customerSentiment || 'INTERESTED'
+    action?.customerSentiment || 'INTERESTED'
   );
   const [contactPerson, setContactPerson] = useState<string>(
-    action.customerName || ''
+    action?.customerName || ''
   );
   const [contactPhone, setContactPhone] = useState<string>('');
   const [discussionSummary, setDiscussionSummary] = useState<string>('');
@@ -73,6 +69,10 @@ export const LogFollowUpModal: React.FC<LogFollowUpModalProps> = ({
       setErrorMsg(null);
     }
   }, [action]);
+
+  if (!isOpen || !action) return null;
+
+  const t = isVi ? FOLLOW_UP_CONTROL_I18N.vi : FOLLOW_UP_CONTROL_I18N.en;
 
   // Quick Cadence setter
   const setQuickCadence = (days: number) => {

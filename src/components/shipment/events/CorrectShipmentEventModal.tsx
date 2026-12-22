@@ -37,18 +37,23 @@ export const CorrectShipmentEventModal: React.FC<CorrectShipmentEventModalProps>
   currentUser,
   language = 'vi',
 }) => {
-  if (!isOpen) return null;
   const isVi = language === 'vi';
   const isCancel = mode === 'CANCEL';
 
+  const toLocalDateTimeInput = (raw?: string): string => {
+    if (!raw) return '';
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 16);
+  };
+
   const [reason, setReason] = useState('');
-  const [newEventTime, setNewEventTime] = useState(
-    event.eventTime ? new Date(event.eventTime).toISOString().slice(0, 16) : ''
-  );
-  const [newLocation, setNewLocation] = useState(event.location || '');
-  const [newNotes, setNewNotes] = useState(event.notes || '');
+  const [newEventTime, setNewEventTime] = useState(() => toLocalDateTimeInput(event?.eventTime));
+  const [newLocation, setNewLocation] = useState(event?.location || '');
+  const [newNotes, setNewNotes] = useState(event?.notes || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (!isOpen || !event) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,9 +73,15 @@ export const CorrectShipmentEventModal: React.FC<CorrectShipmentEventModalProps>
       if (isCancel) {
         await cancelShipmentEvent(event.id, { reason: reason.trim() }, currentUser);
       } else {
+        const parsedTime = newEventTime ? new Date(newEventTime) : new Date();
+        if (Number.isNaN(parsedTime.getTime())) {
+          setErrorMessage(isVi ? 'Thời gian sự kiện không hợp lệ.' : 'Invalid event date/time.');
+          setIsSubmitting(false);
+          return;
+        }
         await correctShipmentEvent(event.id, {
           reason: reason.trim(),
-          eventTime: new Date(newEventTime).toISOString(),
+          eventTime: parsedTime.toISOString(),
           location: newLocation.trim(),
           notes: newNotes.trim(),
         }, currentUser);

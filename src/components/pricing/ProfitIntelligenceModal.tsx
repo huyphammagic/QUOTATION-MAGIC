@@ -118,6 +118,11 @@ export const ProfitIntelligenceModal: React.FC<ProfitIntelligenceModalProps> = (
     return simulateWhatIfPricing(quote, whatIfScenarioRequest, activePolicy);
   }, [quote, whatIfScenarioRequest, activePolicy]);
 
+  // Multi-Scenario Comparison Matrix (O(n) memoized)
+  const multiScenarios: PricingScenarioComparison = useMemo(() => {
+    return generateMultiScenarioComparison(quote, activePolicy, currency);
+  }, [quote, activePolicy, currency]);
+
   if (!isOpen) return null;
 
   // Format currency helpers
@@ -260,11 +265,6 @@ export const ProfitIntelligenceModal: React.FC<ProfitIntelligenceModalProps> = (
         return null;
     }
   };
-
-  // Multi-Scenario Comparison Matrix (O(n) memoized)
-  const multiScenarios: PricingScenarioComparison = useMemo(() => {
-    return generateMultiScenarioComparison(quote, activePolicy, currency);
-  }, [quote, activePolicy, currency]);
 
   // Handler to Apply a Recommendation Directly into What-If Simulator
   const handleApplyRecommendationToWhatIf = (rec: PricingRecommendationItem) => {

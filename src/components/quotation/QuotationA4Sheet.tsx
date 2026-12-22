@@ -139,7 +139,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = React.memo(
       }
       const locTitles: Record<ChargeLocation, string> = {
         POL: `1. ĐẦU XUẤT · POL (${quote.shipment.pol || 'ORIGIN'})`,
-        FREIGHT: `2. CƯỚC CHẶNG CHÍNH · ${quote.shipment.mode.replace('_', ' ')}`,
+        FREIGHT: `2. CƯỚC CHẶNG CHÍNH · ${(quote.shipment?.mode || 'SEA_FCL').replace('_', ' ')}`,
         POD: `3. ĐẦU NHẬP · POD (${quote.shipment.pod || 'DESTINATION'})`,
         OTHER: '4. PHÍ DỊCH VỤ KHÁC · OTHER',
       };
@@ -356,7 +356,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = React.memo(
               <div className="flex flex-col items-center justify-center px-2 shrink-0">
                 <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-white/95">
                   {getModeIcon(quote.shipment.mode)}
-                  <span>{quote.shipment.mode.replace('_', ' ')}</span>
+                  <span>{(quote.shipment?.mode || 'SEA_FCL').replace('_', ' ')}</span>
                   <span className="opacity-60">•</span>
                   <span>{quote.shipment.containerType}</span>
                 </div>

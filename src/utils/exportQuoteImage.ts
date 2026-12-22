@@ -267,7 +267,7 @@ export async function exportQuoteToPng(
 
     // Center specs pill
     const centerText = [
-      quote.shipment.mode.replace('_', ' '),
+      (quote.shipment?.mode || 'SEA_FCL').replace('_', ' '),
       quote.shipment.containerType,
       quote.shipment.transitTime ? `T/T: ${quote.shipment.transitTime}` : '',
       quote.shipment.freeTime ? `FT: ${quote.shipment.freeTime}` : '',

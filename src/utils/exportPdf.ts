@@ -366,7 +366,7 @@ export async function exportQuoteToPdf(
     doc.text(model.shipment.pod || 'Destination', 192, postTitleY + (isCompact ? 7.2 : 8.5), { align: 'right', maxWidth: 66 });
 
     const midParts = [
-      model.shipment.mode.replace('_', ' '),
+      (model.shipment?.mode || 'SEA_FCL').replace('_', ' '),
       quote.shipment.transitTime ? `T/T: ${quote.shipment.transitTime}` : '',
       quote.shipment.freeTime ? `FT: ${quote.shipment.freeTime}` : '',
     ].filter(Boolean).join('  •  ');

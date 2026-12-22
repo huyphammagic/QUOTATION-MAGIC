@@ -43,9 +43,7 @@ export const CreateShipmentModal: React.FC<CreateShipmentModalProps> = ({
   currentUser = { uid: 'user_default', displayName: 'Logistics Operator' },
   activeLanguage = 'vi',
 }) => {
-  if (!isOpen) return null;
-
-  // Initialize fields
+  // Initialize fields (hooks must always run unconditionally)
   const [serviceMode, setServiceMode] = useState<ShipmentServiceMode>(() => {
     if (fromQuote?.shipment?.serviceType) {
       const t = fromQuote.shipment.serviceType.toUpperCase();
@@ -91,11 +89,13 @@ export const CreateShipmentModal: React.FC<CreateShipmentModalProps> = ({
   const [etaPlanned, setEtaPlanned] = useState<string>(fromQuote?.shipment?.eta || '');
   const [siCutoff, setSiCutoff] = useState<string>('');
   const [cyCutoff, setCyCutoff] = useState<string>('');
-  const [assignedToName, setAssignedToName] = useState<string>(currentUser.displayName || 'Operator PIC');
+  const [assignedToName, setAssignedToName] = useState<string>(currentUser?.displayName || 'Operator PIC');
   const [notes, setNotes] = useState<string>(fromQuote?.terms?.exclusionsNotes || fromQuote?.terms?.paymentTerm || '');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (!isOpen) return null;
 
   const handleCustomerSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const selectedId = e.target.value;

@@ -59,10 +59,6 @@ export const CreateBusinessActionModal: React.FC<CreateBusinessActionModalProps>
   initialValues,
   isVi = true,
 }) => {
-  if (!isOpen) return null;
-
-  const t = isVi ? ACTION_CENTER_I18N.vi : ACTION_CENTER_I18N.en;
-
   const [actionType, setActionType] = useState<DeadlineType>(initialValues?.actionType || 'QUOTATION_FOLLOW_UP');
   const [sourceEntityType, setSourceEntityType] = useState<DeadlineEntityType>(initialValues?.sourceEntityType || 'QUOTATION');
   const [sourceEntityId, setSourceEntityId] = useState<string>(initialValues?.sourceEntityId || '');
@@ -83,11 +79,15 @@ export const CreateBusinessActionModal: React.FC<CreateBusinessActionModalProps>
     return d.toISOString().substring(0, 16);
   };
 
-  const [dueAt, setDueAt] = useState<string>(getDefaultDueAt());
-  const [assignedToName, setAssignedToName] = useState<string>(user.displayName || user.email || '');
+  const [dueAt, setDueAt] = useState<string>(getDefaultDueAt);
+  const [assignedToName, setAssignedToName] = useState<string>(user?.displayName || user?.email || '');
   const [subtasks, setSubtasks] = useState<ActionSubtask[]>([]);
   const [newSubtask, setNewSubtask] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  if (!isOpen) return null;
+
+  const t = isVi ? ACTION_CENTER_I18N.vi : ACTION_CENTER_I18N.en;
 
   const handleAddSubtask = (e: React.FormEvent) => {
     e.preventDefault();

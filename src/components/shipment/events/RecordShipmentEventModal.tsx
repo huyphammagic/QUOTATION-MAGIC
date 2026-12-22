@@ -50,33 +50,34 @@ export const RecordShipmentEventModal: React.FC<RecordShipmentEventModalProps> =
   currentUser,
   language = 'vi',
 }) => {
-  if (!isOpen) return null;
   const isVi = language === 'vi';
 
   // Default event type based on service mode
   const initialType: LogisticsEventType = 
-    shipment.serviceMode === 'AIR' ? 'FLIGHT_DEPARTED' :
-    shipment.serviceMode === 'TRUCKING' ? 'TRUCK_IN_TRANSIT' :
-    shipment.serviceMode === 'CUSTOMS' ? 'CUSTOMS_DECLARATION_SUBMITTED' :
+    shipment?.serviceMode === 'AIR' ? 'FLIGHT_DEPARTED' :
+    shipment?.serviceMode === 'TRUCKING' ? 'TRUCK_IN_TRANSIT' :
+    shipment?.serviceMode === 'CUSTOMS' ? 'CUSTOMS_DECLARATION_SUBMITTED' :
     'VESSEL_DEPARTED';
 
   const [eventType, setEventType] = useState<LogisticsEventType>(initialType);
   const [eventSource, setEventSource] = useState<ShipmentEventSource>('USER');
-  const [eventTime, setEventTime] = useState<string>(new Date().toISOString().slice(0, 16));
+  const [eventTime, setEventTime] = useState<string>(() => new Date().toISOString().slice(0, 16));
   const [location, setLocation] = useState<string>(
-    shipment.originPort || shipment.origin || 'Ho Chi Minh Port'
+    shipment?.originPort || shipment?.origin || 'Ho Chi Minh Port'
   );
   const [referenceType, setReferenceType] = useState<EventReferenceType>(
-    shipment.blAwbNumber ? 'BL' : shipment.bookingNumber ? 'BOOKING' : 'CONTAINER'
+    shipment?.blAwbNumber ? 'BL' : shipment?.bookingNumber ? 'BOOKING' : 'CONTAINER'
   );
   const [referenceId, setReferenceId] = useState<string>(
-    shipment.blAwbNumber || shipment.bookingNumber || (shipment.containers?.[0]?.containerNumber) || ''
+    shipment?.blAwbNumber || shipment?.bookingNumber || (shipment?.containers?.[0]?.containerNumber) || ''
   );
   const [selectedContainerId, setSelectedContainerId] = useState<string>('');
   const [selectedMilestoneCode, setSelectedMilestoneCode] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (!isOpen || !shipment) return null;
 
   const selectedDef = getEventDefinition(eventType);
 

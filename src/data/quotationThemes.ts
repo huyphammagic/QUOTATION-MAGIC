@@ -358,7 +358,9 @@ export function buildQuotationQrPayload(
     const info = quote.terms.bankAccountInfo || '';
     if (accNo) {
       return `BANK: ${bankName}\nSTK: ${accNo}\nCTK: ${holder}\nREF: ${quote.quoteNumber}\nAMOUNT: ${
-        currency === 'VND' ? `${Math.round(quote.grandTotalVnd)} VND` : `${quote.grandTotalUsd.toFixed(2)} USD`
+        currency === 'VND'
+          ? `${Math.round(Number(quote.grandTotalVnd) || 0)} VND`
+          : `${(Number(quote.grandTotalUsd) || 0).toFixed(2)} USD`
       }`;
     }
     return `BANK INFO\n${info}\nREF: ${quote.quoteNumber}`;
@@ -371,13 +373,15 @@ export function buildQuotationQrPayload(
     return `BEGIN:VCARD\nVERSION:3.0\nFN:${name}\nORG:${org}\nTEL:${tel}\nEMAIL:${email}\nNOTE:Quote ${quote.quoteNumber}\nEND:VCARD`;
   }
   const totalLabel =
-    currency === 'VND' ? `${Math.round(quote.grandTotalVnd).toLocaleString('vi-VN')} VND` : `$${quote.grandTotalUsd.toFixed(2)} USD`;
+    currency === 'VND'
+      ? `${Math.round(Number(quote.grandTotalVnd) || 0).toLocaleString('vi-VN')} VND`
+      : `$${(Number(quote.grandTotalUsd) || 0).toFixed(2)} USD`;
   return [
     `QUOTE: ${quote.quoteNumber}`,
-    `ROUTE: ${quote.shipment.pol || 'POL'} -> ${quote.shipment.pod || 'POD'} (${quote.shipment.mode})`,
+    `ROUTE: ${quote.shipment?.pol || 'POL'} -> ${quote.shipment?.pod || 'POD'} (${quote.shipment?.mode || 'SEA_FCL'})`,
     `TOTAL: ${totalLabel}`,
-    `VALID: ${quote.terms.validityDate || '15 days'}`,
-    quote.company.phone ? `HOTLINE: ${quote.company.phone}` : '',
+    `VALID: ${quote.terms?.validityDate || '15 days'}`,
+    quote.company?.phone ? `HOTLINE: ${quote.company.phone}` : '',
   ]
     .filter(Boolean)
     .join('\n');

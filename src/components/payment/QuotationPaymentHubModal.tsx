@@ -107,6 +107,19 @@ export const QuotationPaymentHubModal: React.FC<QuotationPaymentHubModalProps> =
   // Ngôn ngữ thư nhắc nợ
   const [reminderLang, setReminderLang] = useState<'vi' | 'en'>('vi');
 
+  // Filtered Records
+  const filteredRecords = useMemo(() => {
+    return records.filter(r => {
+      const matchesStatus = statusFilter === 'ALL' || r.paymentStatus === statusFilter;
+      const q = searchQuery.toLowerCase().trim();
+      const matchesQuery = !q || 
+        (r.quoteNumber || '').toLowerCase().includes(q) || 
+        (r.customerName || '').toLowerCase().includes(q) ||
+        (r.customerTaxCode && r.customerTaxCode.includes(q));
+      return matchesStatus && matchesQuery;
+    });
+  }, [records, statusFilter, searchQuery]);
+
   if (!isOpen) return null;
 
   // Selected Record
@@ -114,19 +127,6 @@ export const QuotationPaymentHubModal: React.FC<QuotationPaymentHubModalProps> =
 
   // Metrics
   const metrics = QuotationPaymentService.getPaymentMetrics();
-
-  // Filtered Records
-  const filteredRecords = useMemo(() => {
-    return records.filter(r => {
-      const matchesStatus = statusFilter === 'ALL' || r.paymentStatus === statusFilter;
-      const q = searchQuery.toLowerCase().trim();
-      const matchesQuery = !q || 
-        r.quoteNumber.toLowerCase().includes(q) || 
-        r.customerName.toLowerCase().includes(q) ||
-        (r.customerTaxCode && r.customerTaxCode.includes(q));
-      return matchesStatus && matchesQuery;
-    });
-  }, [records, statusFilter, searchQuery]);
 
   const handleCopy = (text: string, fieldId: string) => {
     navigator.clipboard.writeText(text);

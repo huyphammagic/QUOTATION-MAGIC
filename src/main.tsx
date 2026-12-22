@@ -4,7 +4,13 @@ import App from './App.tsx';
 import { AuthProvider } from './context/AuthContext';
 import { MultiCompanyProvider } from './context/MultiCompanyContext';
 import { FinancialConfigProvider } from './context/FinancialConfigContext';
+import { RouteErrorBoundary } from './components/common/RouteErrorBoundary';
 import './index.css';
+
+// Global guard for unhandled promise rejections so async errors do not silently crash UI
+window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+  console.error('[UnhandledRejection]', event.reason);
+});
 
 // Global handler for Vite dynamic import failures (e.g. stale chunks after deployment)
 window.addEventListener('vite:preloadError', (event: Event) => {
@@ -28,13 +34,15 @@ window.addEventListener('load', () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthProvider>
-      <MultiCompanyProvider>
-        <FinancialConfigProvider>
-          <App />
-        </FinancialConfigProvider>
-      </MultiCompanyProvider>
-    </AuthProvider>
+    <RouteErrorBoundary routeName="Hệ thống Logistics Quotation">
+      <AuthProvider>
+        <MultiCompanyProvider>
+          <FinancialConfigProvider>
+            <App />
+          </FinancialConfigProvider>
+        </MultiCompanyProvider>
+      </AuthProvider>
+    </RouteErrorBoundary>
   </StrictMode>,
 );
 

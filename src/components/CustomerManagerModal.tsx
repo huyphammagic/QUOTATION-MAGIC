@@ -97,8 +97,6 @@ export const CustomerManagerModal: React.FC<CustomerManagerModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose, onForceRefresh]);
 
-  if (!isOpen) return null;
-
   const filteredCustomers = useMemo(() => {
     const term = debouncedSearch.toLowerCase().trim();
     if (!term) return customers;
@@ -116,6 +114,8 @@ export const CustomerManagerModal: React.FC<CustomerManagerModalProps> = ({
     const start = (currentPage - 1) * pageSize;
     return filteredCustomers.slice(start, start + pageSize);
   }, [filteredCustomers, currentPage, pageSize]);
+
+  if (!isOpen) return null;
 
   const handleAddNew = () => {
     const newCode = `KH-00${customers.length + 1}`;
