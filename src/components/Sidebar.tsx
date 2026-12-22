@@ -289,11 +289,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const toggleMinimalMode = () => {
-    setIsMinimalMode(prev => {
-      const next = !prev;
-      persistSidebarMinimalMode(next);
-      return next;
-    });
+    const next = !isMinimalMode;
+    setIsMinimalMode(next);
+    persistSidebarMinimalMode(next);
   };
 
   useEffect(() => {
@@ -346,15 +344,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const unsubCloud = subscribeToUserPreferences((prefs) => {
       if (!prefs) return;
       if (Array.isArray(prefs.pinnedNavIds)) {
+        const nextPinned = prefs.pinnedNavIds;
+        let shouldPersist = false;
         setPinnedIds(current => {
-          const isDiff = current.length !== prefs.pinnedNavIds!.length ||
-            !current.every((id, idx) => id === prefs.pinnedNavIds![idx]);
+          const isDiff = current.length !== nextPinned.length ||
+            !current.every((id, idx) => id === nextPinned[idx]);
           if (isDiff) {
-            updateUiPreferences({ pinnedNavIds: prefs.pinnedNavIds });
-            return prefs.pinnedNavIds!;
+            shouldPersist = true;
+            return nextPinned;
           }
           return current;
         });
+        if (shouldPersist) {
+          queueMicrotask(() => {
+            updateUiPreferences({ pinnedNavIds: nextPinned });
+          });
+        }
       }
       if (prefs.sidebarMinimalMode !== undefined) {
         setIsMinimalMode(prefs.sidebarMinimalMode);
@@ -373,14 +378,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, []);
 
   const toggleGroup = (groupKey: string) => {
-    setExpandedGroups(prev => {
-      const next = {
-        ...prev,
-        [groupKey]: !prev[groupKey],
-      };
-      persistExpandedGroups(next);
-      return next;
-    });
+    const next = {
+      ...expandedGroups,
+      [groupKey]: !expandedGroups[groupKey],
+    };
+    setExpandedGroups(next);
+    persistExpandedGroups(next);
   };
 
   // 3. Scrolling Physics & Auto-Scroll-Into-View Engine
@@ -413,14 +416,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (activeRouteId) {
       const activeItem = allNavItems.find(i => i.id === activeRouteId);
       if (activeItem && activeItem.group) {
-        setExpandedGroups(prev => {
-          if (!prev[activeItem.group]) {
-            const next = { ...prev, [activeItem.group]: true };
-            persistExpandedGroups(next);
-            return next;
-          }
-          return prev;
-        });
+        const targetGroup = activeItem.group;
+        if (!expandedGroups[targetGroup]) {
+          const next = { ...expandedGroups, [targetGroup]: true };
+          setExpandedGroups(next);
+          persistExpandedGroups(next);
+        }
       }
 
       // Smooth auto-scroll target after group expansion render
@@ -446,19 +447,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const togglePin = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    setPinnedIds(prev => {
-      const next = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id];
-      persistPinnedFavorites(next);
-      return next;
-    });
+    const next = pinnedIds.includes(id)
+      ? pinnedIds.filter(item => item !== id)
+      : [...pinnedIds, id];
+    setPinnedIds(next);
+    persistPinnedFavorites(next);
   };
 
   const toggleSidebarCollapse = (val?: boolean) => {
-    setIsCollapsed(prev => {
-      const next = typeof val === 'boolean' ? val : !prev;
-      persistSidebarCollapsed(next);
-      return next;
-    });
+    const next = typeof val === 'boolean' ? val : !isCollapsed;
+    setIsCollapsed(next);
+    persistSidebarCollapsed(next);
   };
 
   // Keyboard shortcut Ctrl+K to search

@@ -26,14 +26,20 @@ import {
   Bookmark,
   Zap,
   Info,
-  CheckCircle2
+  CheckCircle2,
+  CheckSquare,
+  Square,
+  RotateCcw
 } from 'lucide-react';
 import { RoutePreset, TradeLane, PresetApplyMode } from '../../types/routePreset';
 import { QuoteData, TransportMode } from '../../types/logistics';
 import { 
   getAllRoutePresets, 
   saveCustomRoutePreset, 
-  deleteCustomRoutePreset, 
+  deleteCustomRoutePreset,
+  deleteRoutePresetsBulk,
+  getHiddenDefaultRoutePresetIds,
+  restoreHiddenDefaultRoutePresets,
   toggleRoutePresetFavorite,
   convertQuoteToRoutePreset,
   applyRoutePresetToQuote
@@ -73,21 +79,62 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
     description: '',
   });
 
-  // Toast / feedback message inside modal
+  // Toast / feedback message inside modal (with optional 1-click undo for hidden defaults)
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [lastHiddenDefaultIds, setLastHiddenDefaultIds] = useState<string[]>([]);
+
+  // Bulk Selection & Delete Mode state
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [lastClickedId, setLastClickedId] = useState<string | null>(null);
+  const [isConfirmingBulkDelete, setIsConfirmingBulkDelete] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [confirmSingleDeleteId, setConfirmSingleDeleteId] = useState<string | null>(null);
+  const [hiddenDefaultCount, setHiddenDefaultCount] = useState<number>(() =>
+    getHiddenDefaultRoutePresetIds().length
+  );
 
   // Load presets on open
   useEffect(() => {
     if (isOpen) {
       loadPresets();
+      setIsSelectMode(false);
+      setSelectedIds(new Set());
+      setIsConfirmingBulkDelete(false);
+      setConfirmSingleDeleteId(null);
+      setLastClickedId(null);
     }
   }, [isOpen]);
+
+  // Escape exits confirm / selection mode before closing modal
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isSaveModalOpen) {
+          setIsSaveModalOpen(false);
+        } else if (isConfirmingBulkDelete) {
+          setIsConfirmingBulkDelete(false);
+        } else if (confirmSingleDeleteId) {
+          setConfirmSingleDeleteId(null);
+        } else if (isSelectMode) {
+          setIsSelectMode(false);
+          setSelectedIds(new Set());
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSaveModalOpen, isConfirmingBulkDelete, confirmSingleDeleteId, isSelectMode, onClose]);
 
   const loadPresets = async () => {
     setIsLoading(true);
     try {
       const list = await getAllRoutePresets();
       setPresets(list);
+      setHiddenDefaultCount(getHiddenDefaultRoutePresetIds().length);
     } catch (err) {
       console.warn('Error loading route presets:', err);
     } finally {
@@ -101,18 +148,133 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
     setPresets(prev => prev.map(p => p.id === presetId ? { ...p, isFavorite: isFav } : p));
   };
 
-  const handleDeleteCustom = async (presetId: string, e: React.MouseEvent) => {
+  const handleDeleteSingleConfirmed = async (preset: RoutePreset, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.confirm('Bạn có chắc chắn muốn xóa gói mẫu báo giá tùy chỉnh này?')) {
-      await deleteCustomRoutePreset(presetId);
-      setPresets(prev => prev.filter(p => p.id !== presetId));
-      triggerNotice('Đã xóa gói mẫu thành công.');
+    if (preset.isCustom) {
+      await deleteCustomRoutePreset(preset.id);
+      setPresets(prev => prev.filter(p => p.id !== preset.id));
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        next.delete(preset.id);
+        return next;
+      });
+      setConfirmSingleDeleteId(null);
+      triggerNotice('Đã xóa gói mẫu tùy chỉnh thành công.');
+    } else {
+      await deleteRoutePresetsBulk([preset]);
+      setPresets(prev => prev.filter(p => p.id !== preset.id));
+      setHiddenDefaultCount(getHiddenDefaultRoutePresetIds().length);
+      setLastHiddenDefaultIds([preset.id]);
+      setConfirmSingleDeleteId(null);
+      triggerNotice(`Đã ẩn gói mẫu mặc định "${preset.shortName}". Bạn có thể hoàn tác hoặc khôi phục bất kỳ lúc nào.`);
+    }
+  };
+
+  const handleToggleSelectMode = () => {
+    if (isSelectMode) {
+      setIsSelectMode(false);
+      setSelectedIds(new Set());
+      setIsConfirmingBulkDelete(false);
+      setLastClickedId(null);
+    } else {
+      setIsSelectMode(true);
+      setConfirmSingleDeleteId(null);
+    }
+  };
+
+  const handleToggleSelectCard = (presetId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const isShift = Boolean(e?.shiftKey);
+
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (isShift && lastClickedId) {
+        const visibleIds = filteredPresets.map(p => p.id);
+        const startIdx = visibleIds.indexOf(lastClickedId);
+        const endIdx = visibleIds.indexOf(presetId);
+        if (startIdx >= 0 && endIdx >= 0) {
+          const [lo, hi] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+          for (let i = lo; i <= hi; i++) {
+            next.add(visibleIds[i]);
+          }
+          return next;
+        }
+      }
+      if (next.has(presetId)) {
+        next.delete(presetId);
+      } else {
+        next.add(presetId);
+      }
+      return next;
+    });
+    setLastClickedId(presetId);
+    setIsConfirmingBulkDelete(false);
+  };
+
+  const handleSelectAllVisible = () => {
+    const visibleIds = filteredPresets.map(p => p.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
+    if (allSelected) {
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        visibleIds.forEach(id => next.delete(id));
+        return next;
+      });
+    } else {
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        visibleIds.forEach(id => next.add(id));
+        return next;
+      });
+    }
+    setIsConfirmingBulkDelete(false);
+  };
+
+  const handleSelectCustomVisible = () => {
+    const customIds = filteredPresets.filter(p => p.isCustom).map(p => p.id);
+    if (customIds.length === 0) return;
+    setSelectedIds(new Set(customIds));
+    setIsConfirmingBulkDelete(false);
+  };
+
+  const handleExecuteBulkDelete = async () => {
+    const targets = presets.filter(p => selectedIds.has(p.id));
+    if (targets.length === 0) return;
+    setIsBulkDeleting(true);
+    try {
+      const res = await deleteRoutePresetsBulk(targets);
+      const removedSet = new Set([...res.deletedCustomIds, ...res.hiddenDefaultIds]);
+      setPresets(prev => prev.filter(p => !removedSet.has(p.id)));
+      setHiddenDefaultCount(getHiddenDefaultRoutePresetIds().length);
+      setLastHiddenDefaultIds(res.hiddenDefaultIds);
+      setSelectedIds(new Set());
+      setIsConfirmingBulkDelete(false);
+      setIsSelectMode(false);
+      setLastClickedId(null);
+
+      const parts: string[] = [];
+      if (res.deletedCustomIds.length > 0) parts.push(`${res.deletedCustomIds.length} mẫu tùy chỉnh`);
+      if (res.hiddenDefaultIds.length > 0) parts.push(`${res.hiddenDefaultIds.length} mẫu mặc định`);
+      triggerNotice(`Đã xóa hàng loạt ${parts.join(' và ')}.`);
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
+  const handleRestoreDefaults = async (idsToRestore?: string[]) => {
+    const count = await restoreHiddenDefaultRoutePresets(idsToRestore);
+    if (count > 0) {
+      setLastHiddenDefaultIds([]);
+      await loadPresets();
+      triggerNotice(`Đã khôi phục ${count} gói mẫu tuyến mặc định.`);
     }
   };
 
   const triggerNotice = (msg: string) => {
     setSuccessNotice(msg);
-    setTimeout(() => setSuccessNotice(null), 3500);
+    window.setTimeout(() => {
+      setSuccessNotice(prev => (prev === msg ? null : prev));
+    }, 5500);
   };
 
   // 1-Click Apply Handlers
@@ -210,6 +372,28 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
     });
   }, [presets, searchQuery, selectedMode, selectedTradeLane]);
 
+  // Derived selection metrics
+  const selectedStats = useMemo(() => {
+    let customCount = 0;
+    let defaultCount = 0;
+    for (const p of presets) {
+      if (!selectedIds.has(p.id)) continue;
+      if (p.isCustom) customCount++;
+      else defaultCount++;
+    }
+    const visibleIds = filteredPresets.map(p => p.id);
+    const allVisibleSelected =
+      visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
+    const visibleCustomCount = filteredPresets.filter(p => p.isCustom).length;
+    return {
+      total: customCount + defaultCount,
+      customCount,
+      defaultCount,
+      allVisibleSelected,
+      visibleCustomCount,
+    };
+  }, [presets, filteredPresets, selectedIds]);
+
   if (!isOpen) return null;
 
   return (
@@ -240,7 +424,22 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2.5">
+          <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              onClick={handleToggleSelectMode}
+              className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer shadow-xs ${
+                isSelectMode
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-400/40'
+                  : 'bg-white/10 hover:bg-white/15 text-slate-200 border-white/15'
+              }`}
+              title="Bật chế độ chọn nhiều để xóa hàng loạt gói mẫu tuyến"
+              id="btn-toggle-bulk-select-presets"
+            >
+              {isSelectMode ? <X className="w-3.5 h-3.5" /> : <CheckSquare className="w-3.5 h-3.5" />}
+              <span>{isSelectMode ? 'Thoát Chọn' : 'Chọn & Xóa Nhiều'}</span>
+            </button>
+
             <button
               type="button"
               onClick={handleOpenSaveForm}
@@ -263,9 +462,21 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
 
         {/* Success Notice Banner */}
         {successNotice && (
-          <div className="bg-emerald-50 border-b border-emerald-200 px-6 py-2.5 flex items-center space-x-2 text-emerald-800 text-xs font-medium animate-in slide-in-from-top-2 duration-150">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{successNotice}</span>
+          <div className="bg-emerald-50 border-b border-emerald-200 px-6 py-2.5 flex items-center justify-between gap-3 text-emerald-800 text-xs font-medium animate-in slide-in-from-top-2 duration-150 shrink-0">
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{successNotice}</span>
+            </div>
+            {lastHiddenDefaultIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleRestoreDefaults(lastHiddenDefaultIds)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold transition cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Hoàn tác</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -347,6 +558,60 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
               </button>
             ))}
           </div>
+
+          {/* Selection Helper Bar (visible in select mode or when default presets are hidden) */}
+          {(isSelectMode || hiddenDefaultCount > 0) && (
+            <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {isSelectMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSelectAllVisible}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold transition cursor-pointer"
+                    >
+                      {selectedStats.allVisibleSelected ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                      <span>
+                        {selectedStats.allVisibleSelected
+                          ? `Bỏ chọn (${filteredPresets.length})`
+                          : `Chọn tất cả đang hiện (${filteredPresets.length})`}
+                      </span>
+                    </button>
+
+                    {selectedStats.visibleCustomCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSelectCustomVisible}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-semibold transition cursor-pointer"
+                      >
+                        <span>Chỉ chọn mẫu tùy chỉnh ({selectedStats.visibleCustomCount})</span>
+                      </button>
+                    )}
+
+                    <span className="text-[11px] text-slate-500 hidden md:inline">
+                      Bấm vào thẻ để chọn • Giữ <strong>Shift + Click</strong> để chọn nhanh một dải
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {hiddenDefaultCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRestoreDefaults()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-semibold transition cursor-pointer"
+                  title="Hiện lại các gói mẫu mặc định đã ẩn/xóa"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Khôi phục {hiddenDefaultCount} mẫu mặc định đã ẩn</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Presets Grid Content */}
@@ -380,18 +645,43 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
                 const isFcl = preset.serviceMode === 'SEA_FCL';
                 const isAir = preset.serviceMode === 'AIR_FREIGHT';
                 const isLcl = preset.serviceMode === 'SEA_LCL';
+                const isSelected = selectedIds.has(preset.id);
+                const isConfirmingSingle = confirmSingleDeleteId === preset.id;
 
                 return (
                   <div
                     key={preset.id}
-                    className={`bg-white rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden ${
-                      preset.isFavorite ? 'border-amber-300 ring-1 ring-amber-200/60 shadow-xs' : 'border-slate-200 shadow-2xs hover:shadow-md hover:border-blue-300'
+                    onClick={isSelectMode ? (e) => handleToggleSelectCard(preset.id, e) : undefined}
+                    className={`bg-white rounded-2xl border transition-all duration-150 flex flex-col justify-between overflow-hidden ${
+                      isSelectMode ? 'cursor-pointer select-none' : ''
+                    } ${
+                      isSelected
+                        ? 'border-rose-400 ring-2 ring-rose-200 shadow-sm'
+                        : preset.isFavorite
+                          ? 'border-amber-300 ring-1 ring-amber-200/60 shadow-xs'
+                          : 'border-slate-200 shadow-2xs hover:shadow-md hover:border-blue-300'
                     }`}
                   >
                     {/* Card Header & Badges */}
-                    <div className="p-4 border-b border-slate-100 bg-linear-to-b from-slate-50/70 to-white">
+                    <div className={`p-4 border-b border-slate-100 ${isSelected ? 'bg-rose-50/40' : 'bg-linear-to-b from-slate-50/70 to-white'}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Selection Checkbox (when in bulk select mode) */}
+                          {isSelectMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleSelectCard(preset.id, e)}
+                              className={`mr-1 w-5 h-5 rounded-md border flex items-center justify-center transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'bg-white border-slate-300 text-transparent hover:border-rose-400'
+                              }`}
+                              aria-label={isSelected ? 'Bỏ chọn gói mẫu' : 'Chọn gói mẫu'}
+                            >
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            </button>
+                          )}
+
                           {/* Service Mode Tag */}
                           <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
                             isAir 
@@ -419,32 +709,63 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
                           )}
                         </div>
 
-                        {/* Favorite & Delete Buttons */}
-                        <div className="flex items-center space-x-1">
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleFavorite(preset.id, e)}
-                            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                              preset.isFavorite 
-                                ? 'text-amber-500 hover:bg-amber-50' 
-                                : 'text-slate-300 hover:text-amber-500 hover:bg-slate-100'
-                            }`}
-                            title={preset.isFavorite ? 'Bỏ yêu thích' : 'Đánh dấu yêu thích'}
-                          >
-                            <Star className={`w-4 h-4 ${preset.isFavorite ? 'fill-amber-400' : ''}`} />
-                          </button>
+                        {/* Favorite & Inline Delete Buttons */}
+                        {!isSelectMode && (
+                          <div className="flex items-center space-x-1">
+                            {isConfirmingSingle ? (
+                              <div
+                                className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 text-[11px]"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDeleteSingleConfirmed(preset, e)}
+                                  className="font-bold text-rose-700 hover:text-rose-900 cursor-pointer"
+                                >
+                                  {preset.isCustom ? 'Xóa' : 'Ẩn'}
+                                </button>
+                                <span className="text-rose-200">|</span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmSingleDeleteId(null);
+                                  }}
+                                  className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleToggleFavorite(preset.id, e)}
+                                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                    preset.isFavorite 
+                                      ? 'text-amber-500 hover:bg-amber-50' 
+                                      : 'text-slate-300 hover:text-amber-500 hover:bg-slate-100'
+                                  }`}
+                                  title={preset.isFavorite ? 'Bỏ yêu thích' : 'Đánh dấu yêu thích'}
+                                >
+                                  <Star className={`w-4 h-4 ${preset.isFavorite ? 'fill-amber-400' : ''}`} />
+                                </button>
 
-                          {preset.isCustom && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteCustom(preset.id, e)}
-                              className="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                              title="Xóa mẫu tùy chỉnh"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmSingleDeleteId(preset.id);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title={preset.isCustom ? 'Xóa mẫu tùy chỉnh' : 'Ẩn mẫu mặc định (có thể khôi phục)'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Title & Short Description */}
@@ -572,7 +893,11 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
                     </div>
 
                     {/* Action Buttons Footer */}
-                    <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row gap-2 items-center justify-between">
+                    <div
+                      className={`p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row gap-2 items-center justify-between ${
+                        isSelectMode ? 'opacity-50 pointer-events-none' : ''
+                      }`}
+                    >
                       {/* Sub-actions */}
                       <div className="flex items-center space-x-1.5 w-full sm:w-auto">
                         <button
@@ -610,6 +935,82 @@ export const RoutePresetModal: React.FC<RoutePresetModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Sticky Bulk Action Bar (appears when items are selected) */}
+        {isSelectMode && selectedStats.total > 0 && (
+          <div className="px-6 py-3 bg-[#0B1324] text-white border-t border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0 animate-in slide-in-from-bottom-2 duration-150">
+            <div className="text-xs flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-500 text-white font-bold tabular-nums text-[11px]">
+                {selectedStats.total}
+              </span>
+              <span className="font-semibold">
+                Đã chọn {selectedStats.total} gói mẫu tuyến
+              </span>
+              <span className="text-slate-400">
+                (
+                {[
+                  selectedStats.customCount > 0 ? `${selectedStats.customCount} tùy chỉnh` : null,
+                  selectedStats.defaultCount > 0 ? `${selectedStats.defaultCount} mặc định` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' • ')}
+                )
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds(new Set());
+                  setIsConfirmingBulkDelete(false);
+                }}
+                disabled={isBulkDeleting}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              >
+                Bỏ chọn
+              </button>
+
+              {isConfirmingBulkDelete ? (
+                <div className="inline-flex items-center gap-2 bg-rose-950/80 border border-rose-400/50 rounded-lg px-2.5 py-1">
+                  <span className="text-[11px] text-rose-200 font-medium">
+                    {selectedStats.customCount > 0 && selectedStats.defaultCount > 0
+                      ? 'Xóa mẫu tùy chỉnh & ẩn mẫu mặc định?'
+                      : selectedStats.customCount > 0
+                        ? 'Xóa vĩnh viễn các mẫu này?'
+                        : 'Ẩn các mẫu mặc định này?'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBulkDelete}
+                    disabled={isBulkDeleting}
+                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer disabled:opacity-60"
+                  >
+                    {isBulkDeleting ? 'Đang xóa...' : 'Xác nhận'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmingBulkDelete(false)}
+                    disabled={isBulkDeleting}
+                    className="px-2 py-1 rounded-md text-slate-300 hover:text-white text-xs cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingBulkDelete(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
+                  id="btn-confirm-bulk-delete-presets"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa {selectedStats.total} mục đã chọn</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Modal Footer */}
         <div className="px-6 py-3 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">

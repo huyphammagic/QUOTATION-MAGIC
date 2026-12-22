@@ -5,10 +5,20 @@ import {
   getDoc, 
   getDocs, 
   deleteDoc, 
+  writeBatch,
   serverTimestamp 
 } from 'firebase/firestore';
 import { db } from '../firebase/firebaseConfig';
-import { getModuleData, setModuleData } from '../firebase/cloudStorageVaultService';
+import {
+  getModuleData,
+  getUiPreferences,
+  setModuleData,
+  updateUiPreferences,
+} from '../firebase/cloudStorageVaultService';
+import {
+  getUserPreferencesFromFirestore,
+  saveUserPreferencesToFirestore,
+} from '../firebase/firestoreService';
 import { RoutePreset, PresetApplyMode, TradeLane } from '../../types/routePreset';
 import { DEFAULT_ROUTE_PRESETS } from '../../data/defaultRoutePresets';
 import { QuoteData, LineItem, CompanyProfile } from '../../types/logistics';
@@ -68,8 +78,24 @@ export async function getAllRoutePresets(): Promise<RoutePreset[]> {
   const customPresets = Array.from(mergedMap.values());
   saveStoredCustomPresets(customPresets);
 
-  // Combine default + custom, apply favorites
-  const all = [...DEFAULT_ROUTE_PRESETS, ...customPresets].map(p => ({
+  // Resolve hidden default preset IDs (local Cloud Vault + Firestore fallback)
+  let hiddenIds = getHiddenDefaultRoutePresetIds();
+  if (hiddenIds.length === 0) {
+    try {
+      const prefs = await getUserPreferencesFromFirestore();
+      if (Array.isArray(prefs?.hiddenRoutePresetIds) && prefs.hiddenRoutePresetIds.length > 0) {
+        hiddenIds = prefs.hiddenRoutePresetIds;
+        updateUiPreferences({ hiddenRoutePresetIds: hiddenIds });
+      }
+    } catch {
+      // ignore offline read
+    }
+  }
+  const hiddenSet = new Set(hiddenIds);
+
+  // Combine visible default + custom, apply favorites
+  const visibleDefaults = DEFAULT_ROUTE_PRESETS.filter(p => !hiddenSet.has(p.id));
+  const all = [...visibleDefaults, ...customPresets].map(p => ({
     ...p,
     isFavorite: favorites.has(p.id) || p.isFavorite || false,
   }));
@@ -123,6 +149,108 @@ export async function deleteCustomRoutePreset(presetId: string): Promise<void> {
   } catch (err) {
     console.warn('Failed to delete route preset from Firestore:', err);
   }
+}
+
+/**
+ * Returns IDs of built-in default route presets hidden/deleted by the user
+ */
+export function getHiddenDefaultRoutePresetIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  const prefs = getUiPreferences();
+  return Array.isArray(prefs.hiddenRoutePresetIds) ? [...prefs.hiddenRoutePresetIds] : [];
+}
+
+/**
+ * Bulk-deletes both custom presets (permanent removal from Cloud Vault + Firestore batch)
+ * and built-in default presets (reversible soft-hide persisted in Cloud Vault + Firestore).
+ */
+export async function deleteRoutePresetsBulk(
+  presetsToDelete: RoutePreset[]
+): Promise<{
+  deletedCustomIds: string[];
+  hiddenDefaultIds: string[];
+}> {
+  if (!presetsToDelete.length) {
+    return { deletedCustomIds: [], hiddenDefaultIds: [] };
+  }
+
+  const customIds: string[] = [];
+  const defaultIds: string[] = [];
+
+  for (const p of presetsToDelete) {
+    if (p.isCustom) {
+      customIds.push(p.id);
+    } else {
+      defaultIds.push(p.id);
+    }
+  }
+
+  // 1. Remove custom presets from Cloud Vault + Firestore in chunks of 400
+  if (customIds.length > 0) {
+    const customIdSet = new Set(customIds);
+    const remaining = getStoredCustomPresets().filter(p => !customIdSet.has(p.id));
+    saveStoredCustomPresets(remaining);
+
+    // Clean removed IDs out of favorites
+    const nextFavs = getStoredFavorites().filter(id => !customIdSet.has(id));
+    saveStoredFavorites(nextFavs);
+
+    try {
+      if (db) {
+        const CHUNK = 400;
+        for (let i = 0; i < customIds.length; i += CHUNK) {
+          const batch = writeBatch(db);
+          for (const id of customIds.slice(i, i + CHUNK)) {
+            batch.delete(doc(db, FIRESTORE_COLLECTION, id));
+          }
+          await batch.commit();
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to batch delete custom route presets from Firestore:', err);
+    }
+  }
+
+  // 2. Soft-hide built-in default presets (reversible via Restore)
+  if (defaultIds.length > 0) {
+    const nextHidden = Array.from(new Set([...getHiddenDefaultRoutePresetIds(), ...defaultIds]));
+    updateUiPreferences({ hiddenRoutePresetIds: nextHidden });
+    saveUserPreferencesToFirestore({ hiddenRoutePresetIds: nextHidden }).catch((err) => {
+      console.warn('Failed to persist hiddenRoutePresetIds:', err);
+    });
+  }
+
+  return {
+    deletedCustomIds: customIds,
+    hiddenDefaultIds: defaultIds,
+  };
+}
+
+/**
+ * Restores specific or all hidden built-in default route presets
+ */
+export async function restoreHiddenDefaultRoutePresets(idsToRestore?: string[]): Promise<number> {
+  const current = getHiddenDefaultRoutePresetIds();
+  if (current.length === 0) return 0;
+
+  let nextHidden: string[] = [];
+  let restoredCount = 0;
+
+  if (idsToRestore && idsToRestore.length > 0) {
+    const restoreSet = new Set(idsToRestore);
+    nextHidden = current.filter(id => !restoreSet.has(id));
+    restoredCount = current.length - nextHidden.length;
+  } else {
+    nextHidden = [];
+    restoredCount = current.length;
+  }
+
+  updateUiPreferences({ hiddenRoutePresetIds: nextHidden });
+  saveUserPreferencesToFirestore({ hiddenRoutePresetIds: nextHidden }).catch((err) => {
+    console.warn('Failed to restore hiddenRoutePresetIds:', err);
+  });
+
+  return restoredCount;
 }
 
 /**

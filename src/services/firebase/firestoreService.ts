@@ -1210,6 +1210,7 @@ export interface UserUiPreferences {
   workbenchLayout?: 'SPLIT' | 'STACKED';
   salesHudCollapsed?: boolean;
   smartSurchargeGuideDismissed?: boolean;
+  hiddenRoutePresetIds?: string[];
   activeCompanyId?: string;
   _updatedAt?: any;
 }

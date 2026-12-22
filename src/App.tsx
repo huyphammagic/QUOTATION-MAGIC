@@ -371,11 +371,9 @@ export default function App() {
   const [isSalesHudCollapsed, setIsSalesHudCollapsed] = useState<boolean>(() => loadSavedSalesHudCollapsed());
 
   const handleToggleSalesHud = () => {
-    setIsSalesHudCollapsed(prev => {
-      const next = !prev;
-      persistSalesHudCollapsed(next);
-      return next;
-    });
+    const next = !isSalesHudCollapsed;
+    setIsSalesHudCollapsed(next);
+    persistSalesHudCollapsed(next);
   };
 
   useEffect(() => {
@@ -640,7 +638,15 @@ export default function App() {
   });
 
   useEffect(() => {
-    const refreshPendingCount = () => {
+    const refreshPendingCount = (e?: Event) => {
+      const detail = (e as CustomEvent | undefined)?.detail;
+      if (
+        e?.type === 'cloud-vault-module-updated' &&
+        detail?.key &&
+        detail.key !== 'shipment_disbursements'
+      ) {
+        return;
+      }
       try {
         const all = ShipmentDisbursementService.getAllDisbursements();
         setPendingPersonalReimburseCount(
