@@ -57,6 +57,8 @@ interface DebitNoteModalProps {
   isOpen: boolean;
   onClose: () => void;
   quote: QuoteData;
+  initialTab?: 'editor' | 'extra_charges' | 'preview' | 'send' | 'history';
+  initialDebitNoteId?: string | null;
   onOpenPaymentHub?: (quoteId: string) => void;
   onOpenStatementOfAccount?: (customerName?: string) => void;
 }
@@ -87,9 +89,11 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
   onClose,
   quote,
   onOpenPaymentHub,
+  initialTab,
+  initialDebitNoteId,
   onOpenStatementOfAccount
 }) => {
-  const [activeTab, setActiveTab] = useState<'editor' | 'extra_charges' | 'preview' | 'send' | 'history'>('editor');
+  const [activeTab, setActiveTab] = useState<'editor' | 'extra_charges' | 'preview' | 'send' | 'history'>(initialTab || 'editor');
   const [debitNote, setDebitNote] = useState<DebitNoteRecord | null>(() => {
     if (!quote?.id) return null;
     const existingList = DebitNoteService.getDebitNotesForQuote(quote.id);
@@ -121,8 +125,10 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
     setAllNotesForQuote(existingList);
 
     if (existingList.length > 0) {
-      // Load the most recent one
-      setDebitNote(existingList[0]);
+      const target = initialDebitNoteId
+        ? existingList.find((item) => item.id === initialDebitNoteId)
+        : null;
+      setDebitNote(target || existingList[0]);
     } else {
       // Create a new Debit Note from the quote
       const newDn = createDebitNoteFromQuote(quote, '01');
@@ -130,8 +136,8 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
       setDebitNote(saved);
       setAllNotesForQuote([saved]);
     }
-    setActiveTab('editor');
-  }, [isOpen, quote?.id]);
+    setActiveTab(initialTab || 'editor');
+  }, [isOpen, quote?.id, initialDebitNoteId, initialTab]);
 
   // VietQR URL for instant scan & pay (Hook called unconditionally)
   const vietQrPaymentUrl = useMemo(() => {

@@ -167,6 +167,7 @@ const HsCodeTariffModal = lazyWithRetry(() => import('./components/customsTariff
 const FreightRateBenchmarkingModal = lazyWithRetry(() => import('./components/pricing/FreightRateBenchmarkingModal').then(m => ({ default: m.FreightRateBenchmarkingModal })), 'FreightRateBenchmarkingModal');
 const DebitNoteModal = lazyWithRetry(() => import('./components/debitNote/DebitNoteModal').then(m => ({ default: m.DebitNoteModal })), 'DebitNoteModal');
 const DebitNoteManagementModal = lazyWithRetry(() => import('./components/debitNote/DebitNoteManagementModal').then(m => ({ default: m.DebitNoteManagementModal })), 'DebitNoteManagementModal');
+const OrderLocalDisbursementSheet = lazyWithRetry(() => import('./components/disbursement/OrderLocalDisbursementSheet').then(m => ({ default: m.OrderLocalDisbursementSheet })), 'OrderLocalDisbursementSheet');
 const StatementOfAccountModal = lazyWithRetry(() => import('./components/soa/StatementOfAccountModal').then(m => ({ default: m.StatementOfAccountModal })), 'StatementOfAccountModal');
 const ExpenseFundingHubModal = lazyWithRetry(() => import('./components/expense/ExpenseFundingHubModal').then(m => ({ default: m.ExpenseFundingHubModal })), 'ExpenseFundingHubModal');
 const PayrollStudioModal = lazyWithRetry(() => import('./components/payroll/PayrollStudioModal').then(m => ({ default: m.PayrollStudioModal })), 'PayrollStudioModal');
@@ -616,7 +617,10 @@ export default function App() {
   // Debit Note Generator & Management
   const [isDebitNoteModalOpen, setIsDebitNoteModalOpen] = useState(false);
   const [debitNoteTargetQuote, setDebitNoteTargetQuote] = useState<QuoteData | null>(null);
+  const [debitNoteInitialTab, setDebitNoteInitialTab] = useState<'editor' | 'extra_charges' | 'preview' | 'send' | 'history' | undefined>(undefined);
+  const [debitNoteInitialId, setDebitNoteInitialId] = useState<string | null>(null);
   const [isDebitNoteManagementModalOpen, setIsDebitNoteManagementModalOpen] = useState(false);
+  const [unbilledOrderDisbursementCount, setUnbilledOrderDisbursementCount] = useState<number>(0);
 
   // Statement of Account (SOA)
   const [isSoaModalOpen, setIsSoaModalOpen] = useState(false);
@@ -666,9 +670,52 @@ export default function App() {
     };
   }, []);
 
-  const handleOpenDebitNoteForQuote = (targetQ?: QuoteData) => {
+  useEffect(() => {
+    const refreshOrderDisbCount = (evt?: Event) => {
+      const detail = (evt as CustomEvent<{ key?: string }>)?.detail;
+      if (
+        evt?.type === 'cloud-vault-module-updated' &&
+        detail?.key &&
+        detail.key !== 'shipment_disbursements'
+      ) {
+        return;
+      }
+      try {
+        if (!quote?.id && !quote?.quoteNumber) {
+          setUnbilledOrderDisbursementCount(0);
+          return;
+        }
+        const ctx = ShipmentDisbursementService.getDisbursementsForContext({
+          quotationId: quote.id,
+          quotationNumber: quote.quoteNumber,
+        });
+        setUnbilledOrderDisbursementCount(
+          ctx.filter((d) => d.isReimbursable && d.status === 'UNBILLED').length
+        );
+      } catch {
+        // Ignore
+      }
+    };
+    refreshOrderDisbCount();
+    window.addEventListener('shipment-disbursements-updated', refreshOrderDisbCount);
+    window.addEventListener('cloud-vault-module-updated', refreshOrderDisbCount);
+    window.addEventListener('cloud-vault-hydrated', refreshOrderDisbCount);
+    return () => {
+      window.removeEventListener('shipment-disbursements-updated', refreshOrderDisbCount);
+      window.removeEventListener('cloud-vault-module-updated', refreshOrderDisbCount);
+      window.removeEventListener('cloud-vault-hydrated', refreshOrderDisbCount);
+    };
+  }, [quote?.id, quote?.quoteNumber]);
+
+  const handleOpenDebitNoteForQuote = (
+    targetQ?: QuoteData,
+    debitNoteId?: string,
+    tab?: 'editor' | 'extra_charges' | 'preview' | 'send' | 'history'
+  ) => {
     const q = targetQ || quote;
     setDebitNoteTargetQuote(q);
+    setDebitNoteInitialId(debitNoteId || null);
+    setDebitNoteInitialTab(tab);
     setIsDebitNoteModalOpen(true);
   };
 
@@ -3366,6 +3413,8 @@ export default function App() {
               onOpenHsCodeTariff={() => setIsHsCodeTariffOpen(true)}
               onOpenFreightRateBenchmarking={() => setIsFreightRateBenchmarkingOpen(true)}
               onOpenDebitNote={() => handleOpenDebitNoteForQuote()}
+              onOpenDisbursements={() => setActiveWorkspaceTab('DISBURSEMENT')}
+              unbilledDisbursementCount={unbilledOrderDisbursementCount}
               onOpenStatementOfAccount={() => handleOpenStatementOfAccount()}
               onOpenMultiOptionQuote={handleOpenMultiOptionQuote}
               onOpenRoutePresets={() => setIsRoutePresetModalOpen(true)}
@@ -3770,6 +3819,25 @@ export default function App() {
                   />
                 )}
               </div>
+            )}
+
+            {/* Tab 4: Biểu Mẫu Chuyên Biệt Quản Lý & Tổng Hợp Phí Chi Ngoài (Tách biệt hoàn toàn khỏi Báo giá chính) */}
+            {activeWorkspaceTab === 'DISBURSEMENT' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                    Đang tải biểu mẫu quản lý phí chi ngoài...
+                  </div>
+                }
+              >
+                <OrderLocalDisbursementSheet
+                  quote={quote}
+                  companyProfile={company}
+                  onOpenDebitNote={(targetQ, dnId, tab) => handleOpenDebitNoteForQuote(targetQ, dnId, tab)}
+                  onBackToMainQuote={() => setActiveWorkspaceTab('DETAILS')}
+                  onOpenExpenseFundingHub={() => setIsExpenseFundingHubOpen(true)}
+                />
+              </Suspense>
             )}
             </div>
 
@@ -5046,8 +5114,12 @@ export default function App() {
             onClose={() => {
               setIsDebitNoteModalOpen(false);
               setDebitNoteTargetQuote(null);
+              setDebitNoteInitialId(null);
+              setDebitNoteInitialTab(undefined);
             }}
             quote={debitNoteTargetQuote || quote}
+            initialTab={debitNoteInitialTab}
+            initialDebitNoteId={debitNoteInitialId}
             onOpenPaymentHub={(quoteId) => handleOpenPaymentHub(quoteId)}
             onOpenStatementOfAccount={(cust) => handleOpenStatementOfAccount(cust)}
           />

@@ -178,17 +178,42 @@ export interface SidebarProps {
 }
 
 export type SidebarGroupKey = 
-  | 'commercial'   // 1. Kinh Doanh & Báo Giá (Commercial & Deal Desk)
-  | 'pricing'      // 2. Biểu Cước & Trí Tuệ Giá (Pricing & Carrier Intelligence)
-  | 'operations'   // 3. Vận Hành & Điều Hành Lô Hàng (Operations & Control Tower)
-  | 'crm'          // 4. Khách Hàng & Công Nợ (CRM & Receivables)
-  | 'system';      // 5. Hệ Thống, Danh Mục & Quản Trị (System & Master Governance)
+  | 'commercial'   // 1. Báo Giá & Bán Hàng (Commercial & Sales)
+  | 'pricing'      // 2. Biểu Cước & Định Giá (Pricing & AI)
+  | 'operations'   // 3. Điều Hành & Lô Hàng (Operations)
+  | 'finance'      // 4. Tài Chính, Công Nợ & Chi Ngoài (Finance & AR)
+  | 'crm_hr'       // 5. Khách Hàng & Nhân Sự (CRM & HR)
+  | 'system';      // 6. Báo Cáo & Hệ Thống (BI & System)
+
+type SidebarLensKey = 'ALL' | 'SALES' | 'PRICING' | 'OPS' | 'FINANCE' | 'MANAGER';
+
+const SIDEBAR_LENS_STORAGE_KEY = 'logistics_sidebar_lens_v1';
+
+const loadSavedSidebarLens = (): SidebarLensKey => {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_LENS_STORAGE_KEY);
+    if (
+      raw === 'ALL' ||
+      raw === 'SALES' ||
+      raw === 'PRICING' ||
+      raw === 'OPS' ||
+      raw === 'FINANCE' ||
+      raw === 'MANAGER'
+    ) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'ALL';
+};
 
 export interface NavItem {
   id: string;
   label: string;
   icon: React.FC<{ className?: string; strokeWidth?: number }>;
   group: SidebarGroupKey;
+  subGroup?: string;
   action: () => void;
   badge?: string | number | null;
   badgeTone?: 'default' | 'amber' | 'emerald' | 'rose' | 'sky';
@@ -307,18 +332,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Pinned favorites
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadSavedPinnedFavorites());
 
-  // Default expanded groups: clean logical breakdown for 5 workflows
+  const [sidebarLens, setSidebarLens] = useState<SidebarLensKey>(() => loadSavedSidebarLens());
+  const [expandedSubGroups, setExpandedSubGroups] = useState<Record<string, boolean>>({});
+
+  const handleLensChange = (nextLens: SidebarLensKey) => {
+    setSidebarLens(nextLens);
+    try {
+      window.localStorage.setItem(SIDEBAR_LENS_STORAGE_KEY, nextLens);
+    } catch {
+      // Ignore storage access errors
+    }
+    // Auto-open the most relevant groups when switching department lens
+    const lensOpenMap: Record<SidebarLensKey, Record<string, boolean>> = {
+      ALL: { commercial: true, pricing: false, operations: false, finance: false, crm_hr: false, system: false },
+      SALES: { commercial: true, pricing: false, operations: false, finance: false, crm_hr: true, system: false },
+      PRICING: { commercial: false, pricing: true, operations: false, finance: false, crm_hr: false, system: false },
+      OPS: { commercial: false, pricing: false, operations: true, finance: true, crm_hr: false, system: false },
+      FINANCE: { commercial: false, pricing: false, operations: false, finance: true, crm_hr: true, system: false },
+      MANAGER: { commercial: true, pricing: false, operations: true, finance: true, crm_hr: false, system: true },
+    };
+    const nextExpanded = lensOpenMap[nextLens];
+    setExpandedGroups(nextExpanded);
+    persistExpandedGroups(nextExpanded);
+  };
+
+  const toggleSubGroup = (subKey: string) => {
+    setExpandedSubGroups((prev) => ({
+      ...prev,
+      [subKey]: !prev[subKey],
+    }));
+  };
+
+  // Default expanded groups: ultra-clean start for 6 workflows
   const [expandedGroups, setExpandedGroups] = useState<{ [key: string]: boolean }>(() => {
     const saved = loadSavedExpandedGroups();
-    return Object.keys(saved).length > 0 
-      ? saved 
-      : { 
-          commercial: true, 
-          pricing: true,
-          operations: false, 
-          crm: false, 
-          system: false, 
-        };
+    if (Object.keys(saved).length > 0) {
+      return {
+        commercial: saved.commercial ?? true,
+        pricing: saved.pricing ?? false,
+        operations: saved.operations ?? false,
+        finance: saved.finance ?? false,
+        crm_hr: saved.crm_hr ?? saved.crm ?? false,
+        system: saved.system ?? false,
+      };
+    }
+    return {
+      commercial: true,
+      pricing: false,
+      operations: false,
+      finance: false,
+      crm_hr: false,
+      system: false,
+    };
   });
 
   // Keep latest pinnedIds in a ref to compare cleanly inside async listeners without updater side effects
@@ -437,6 +502,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           setExpandedGroups(next);
           persistExpandedGroups(next);
         }
+        if (activeItem.subGroup) {
+          const subKey = `${targetGroup}::${activeItem.subGroup}`;
+          setExpandedSubGroups((prev) => (prev[subKey] ? prev : { ...prev, [subKey]: true }));
+        }
       }
 
       // Smooth auto-scroll target after group expansion render
@@ -509,10 +578,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const canViewProfitability = permissions.includes('profitability.view');
   const isAdminOrManager = activeRole === 'ADMIN' || activeRole === 'SALES_MANAGER';
 
-  // Navigation Items - 5 Core Workflow-Centric IA (Commercial, Pricing, Operations, CRM, System)
+  // Navigation Items - 6 Logical Workflow-Centric Groups (2-Tier Collapsible Sub-Folders)
+  const subLabels = {
+    commDeal: activeLang === 'vi' ? 'Chốt deal & trạng thái' : 'Deals & Status',
+    commDocs: activeLang === 'vi' ? 'Mẫu in & lưu trữ' : 'Templates & Archive',
+    priceAi: activeLang === 'vi' ? 'Định giá & đối soát AI' : 'AI Pricing & Audit',
+    priceStrategy: activeLang === 'vi' ? 'Chiến lược giá & sàn lãi' : 'Margin & Strategy',
+    opsDocs: activeLang === 'vi' ? 'Chứng từ & vận tải' : 'Docs & Freight Files',
+    finDisb: activeLang === 'vi' ? 'Chi ngoài & đối soát' : 'Disbursement & Audit',
+    crmRadar: activeLang === 'vi' ? 'Chăm sóc & cơ hội' : 'Follow-up & Radar',
+    hrPayroll: activeLang === 'vi' ? 'Nhân sự & tiền lương' : 'HR & Payroll',
+    sysBi: activeLang === 'vi' ? 'Báo cáo & KPIs (BI)' : 'Analytics & KPIs',
+    sysMaster: activeLang === 'vi' ? 'Danh mục dữ liệu nền' : 'Master Data Catalog',
+    sysAdmin: activeLang === 'vi' ? 'Cài đặt & bảo mật' : 'Settings & Security',
+  };
+
   const allNavItems: NavItem[] = [
     // =========================================================================
-    // LUỒNG 1: KINH DOANH & BÁO GIÁ (COMMERCIAL & DEAL DESK)
+    // 01. BÁO GIÁ & BÁN HÀNG (COMMERCIAL & SALES)
     // =========================================================================
     {
       id: 'smart_quotation_workspace',
@@ -534,40 +617,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'rfq_inbox',
-      label: activeLang === 'vi' ? 'Hộp Thư RFQ AI (5 Giây)' : 'Smart RFQ Inbox (5s)',
+      label: activeLang === 'vi' ? 'Hộp Thư RFQ AI (5s)' : 'Smart RFQ Inbox (5s)',
       icon: Inbox,
       group: 'commercial',
       action: () => onOpenRfqInbox && onOpenRfqInbox(),
-      badge: 'AI ⚡',
+      badge: 'AI',
       badgeTone: 'emerald',
       isCore: true,
-    },
-    {
-      id: 'deal_closing_accelerator',
-      label: activeLang === 'vi' ? 'Trợ Lý Chốt Deal Tốc Độ' : 'Deal Closer Suite',
-      icon: Trophy,
-      group: 'commercial',
-      action: () => onOpenDealCloser && onOpenDealCloser(),
-      badgeTone: 'amber',
-      isCore: true,
-    },
-    {
-      id: 'customer_reengagement',
-      label: activeLang === 'vi' ? 'Đánh Thức Khách Cũ & Tái Ký' : 'Shipper Re-engagement',
-      icon: UserCheck,
-      group: 'commercial',
-      action: () => onOpenCustomerReengagement && onOpenCustomerReengagement(),
-      badge: dormantCustomersCount > 0 ? dormantCustomersCount : undefined,
-      badgeTone: 'amber',
-      isCore: false,
-    },
-    {
-      id: 'multi_option_quotation',
-      label: activeLang === 'vi' ? 'Báo Giá Đa Phương Án' : 'Multi-Option Pricing Matrix',
-      icon: Columns3,
-      group: 'commercial',
-      action: () => onOpenMultiOptionQuote && onOpenMultiOptionQuote(),
-      isCore: false,
     },
     {
       id: 'route_presets_hub',
@@ -579,11 +635,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badgeTone: 'emerald',
       isCore: true,
     },
+    // Sub-group: Chốt deal & trạng thái
+    {
+      id: 'deal_closing_accelerator',
+      label: activeLang === 'vi' ? 'Trợ Lý Chốt Deal' : 'Deal Closer Suite',
+      icon: Trophy,
+      group: 'commercial',
+      subGroup: subLabels.commDeal,
+      action: () => onOpenDealCloser && onOpenDealCloser(),
+      badgeTone: 'amber',
+      isCore: true,
+    },
+    {
+      id: 'golden_hour_radar',
+      label: activeLang === 'vi' ? 'Bắt Nhịp Giờ Vàng' : 'Golden Hour Closer',
+      icon: Timer,
+      group: 'commercial',
+      subGroup: subLabels.commDeal,
+      action: () => onOpenGoldenHourRadar && onOpenGoldenHourRadar(),
+      isCore: false,
+    },
+    {
+      id: 'customer_reengagement',
+      label: activeLang === 'vi' ? 'Đánh Thức Khách Cũ' : 'Shipper Re-engagement',
+      icon: UserCheck,
+      group: 'commercial',
+      subGroup: subLabels.commDeal,
+      action: () => onOpenCustomerReengagement && onOpenCustomerReengagement(),
+      badge: dormantCustomersCount > 0 ? dormantCustomersCount : undefined,
+      badgeTone: 'amber',
+      isCore: false,
+    },
+    {
+      id: 'multi_option_quotation',
+      label: activeLang === 'vi' ? 'Báo Giá Đa Phương Án' : 'Multi-Option Matrix',
+      icon: Columns3,
+      group: 'commercial',
+      subGroup: subLabels.commDeal,
+      action: () => onOpenMultiOptionQuote && onOpenMultiOptionQuote(),
+      isCore: false,
+    },
     {
       id: 'quotations_draft',
       label: activeLang === 'vi' ? 'Bản Nháp' : 'Draft Quotes',
       icon: Clock,
       group: 'commercial',
+      subGroup: subLabels.commDeal,
       action: () => onOpenSavedQuotes('DRAFT'),
       badge: draftsCount > 0 ? draftsCount : null,
       badgeTone: 'default',
@@ -594,6 +691,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Chờ Phê Duyệt' : 'Pending Approval',
       icon: CheckCircle2,
       group: 'commercial',
+      subGroup: subLabels.commDeal,
       action: () => onOpenSavedQuotes('PENDING_APPROVAL'),
       badge: pendingApprovalCount > 0 ? pendingApprovalCount : null,
       badgeTone: pendingApprovalCount > 0 ? 'amber' : 'default',
@@ -604,16 +702,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Đã Gửi Khách Hàng' : 'Sent Quotations',
       icon: Send,
       group: 'commercial',
+      subGroup: subLabels.commDeal,
       action: () => onOpenSavedQuotes('SENT'),
       badge: sentCount > 0 ? sentCount : null,
       badgeTone: 'emerald',
       isCore: false,
     },
+    // Sub-group: Mẫu in & lưu trữ
     {
       id: 'quotation_preview',
       label: activeLang === 'vi' ? 'Xem Trước Bản In (A4)' : 'Print Preview (A4)',
       icon: Printer,
       group: 'commercial',
+      subGroup: subLabels.commDocs,
       action: () => onOpenPreview && onOpenPreview(),
       isCore: true,
     },
@@ -622,6 +723,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Mẫu Thiết Kế Báo Giá' : 'Quotation Templates',
       icon: Layout,
       group: 'commercial',
+      subGroup: subLabels.commDocs,
       action: () => onOpenTemplateBuilder && onOpenTemplateBuilder(),
       isCore: false,
     },
@@ -630,20 +732,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Mẫu Email Gửi Khách' : 'Email Templates',
       icon: Mail,
       group: 'commercial',
+      subGroup: subLabels.commDocs,
       action: () => onOpenEmailTemplates && onOpenEmailTemplates(),
       isCore: false,
     },
     {
       id: 'quotation_snapshots',
-      label: activeLang === 'vi' ? 'Lịch Sử Ấn Bản Snapshots' : 'Document Snapshots',
+      label: activeLang === 'vi' ? 'Lịch Sử Snapshots' : 'Document Snapshots',
       icon: History,
       group: 'commercial',
+      subGroup: subLabels.commDocs,
       action: () => onOpenDocumentHistory && onOpenDocumentHistory(),
       isCore: false,
     },
 
     // =========================================================================
-    // LUỒNG 2: BIỂU CƯỚC & TRÍ TUỆ GIÁ (PRICING & CARRIER INTELLIGENCE)
+    // 02. BIỂU CƯỚC & ĐỊNH GIÁ (PRICING & AI)
     // =========================================================================
     {
       id: 'pricing_rates',
@@ -656,11 +760,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'exchange_rate_hub',
-      label: activeLang === 'vi' ? 'Tỷ Giá USD Realtime VCB' : 'Live USD Exchange Rate',
+      label: activeLang === 'vi' ? 'Tỷ Giá USD Realtime' : 'Live USD Exchange Rate',
       icon: CircleDollarSign,
       group: 'pricing',
       action: () => onOpenExchangeRateHub && onOpenExchangeRateHub(),
-      badge: 'Live VCB',
+      badge: 'VCB',
       badgeTone: 'emerald',
       isCore: true,
     },
@@ -673,119 +777,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isCore: true,
     },
     {
-      id: 'pricing_smart',
-      label: activeLang === 'vi' ? 'Trợ Lý Ghép Giá AI' : 'Smart Rate Assistant',
-      icon: WandSparkles,
-      group: 'pricing',
-      action: () => onOpenSmartAssistant && onOpenSmartAssistant(),
-      isCore: false,
-    },
-    {
-      id: 'competitor_radar',
-      label: activeLang === 'vi' ? 'Benchmark Giá Đối Thủ (AI)' : 'Competitor Radar & AI',
-      icon: Swords,
-      group: 'pricing',
-      action: () => onOpenCompetitorRadar && onOpenCompetitorRadar(),
-      isCore: true,
-    },
-    {
-      id: 'freight_rate_benchmarking',
-      label: activeLang === 'vi' ? 'Đối Soát Cước & Biên Lãi P.72' : 'Freight Benchmark P.72',
-      icon: BarChart3,
-      group: 'pricing',
-      action: () => onOpenFreightRateBenchmarking && onOpenFreightRateBenchmarking(),
-      badge: 'P.72',
-      badgeTone: 'sky',
-      isCore: true,
-    },
-    {
-      id: 'smart_surcharges',
-      label: activeLang === 'vi' ? 'Gợi Ý Phụ Phí Tuyến & Mùa (AI)' : 'Smart Surcharges (AI)',
-      icon: Tags,
-      group: 'pricing',
-      action: () => onOpenSmartSurcharge && onOpenSmartSurcharge(),
-      badge: smartSurchargesCount > 0 ? `${smartSurchargesCount}` : 'Auto',
-      badgeTone: 'sky',
-      isCore: true,
-    },
-    {
-      id: 'validity_surcharge_radar',
-      label: activeLang === 'vi' ? 'Hiệu Lực & Phụ Phí GRI/PSS' : 'Rate Validity & GRI Radar',
-      icon: Flame,
-      group: 'pricing',
-      action: () => onOpenValiditySurcharge && onOpenValiditySurcharge(),
-      isCore: false,
-    },
-    {
-      id: 'golden_hour_radar',
-      label: activeLang === 'vi' ? 'Bắt Nhịp Giờ Vàng Chốt Sale' : 'Golden Hour Closer',
-      icon: Timer,
-      group: 'pricing',
-      action: () => onOpenGoldenHourRadar && onOpenGoldenHourRadar(),
-      isCore: false,
-    },
-    {
-      id: 'enterprise_tender_engine',
-      label: activeLang === 'vi' ? 'Đấu Thầu Nhà Máy (Tender)' : 'Factory Tender Matrix',
-      icon: Building2,
-      group: 'pricing',
-      action: () => onOpenEnterpriseTender && onOpenEnterpriseTender(),
-      isCore: false,
-    },
-    {
-      id: 'concession_guard',
-      label: activeLang === 'vi' ? 'Đổi Trác Điều Khoản & Sàn Lãi' : 'Concession & Margin Guard',
-      icon: Scale,
-      group: 'pricing',
-      action: () => onOpenConcessionGuard && onOpenConcessionGuard(),
-      isCore: false,
-    },
-    {
-      id: 'customs_tariff_ai',
-      label: activeLang === 'vi' ? 'Tra Mã HS & Thuế AI' : 'AI HS Code & Tariff',
-      icon: Calculator,
-      group: 'pricing',
-      action: () => onOpenHsCodeTariff && onOpenHsCodeTariff(),
-      isCore: false,
-    },
-    {
-      id: 'pricing_contracts',
-      label: activeLang === 'vi' ? 'Hợp Đồng Cước & Hãng Tàu' : 'Contracts Hub',
-      icon: FileSignature,
-      group: 'pricing',
-      action: () => onOpenContracts && onOpenContracts(),
-      badge: contractsCount > 0 ? contractsCount : null,
-      isCore: false,
-    },
-    {
-      id: 'pricing_profit',
-      label: activeLang === 'vi' ? 'Phân Tích Lợi Nhuận What-If' : 'Profit Intelligence',
-      icon: TrendingUp,
-      group: 'pricing',
-      action: () => onOpenProfitIntelligence && onOpenProfitIntelligence(),
-      restricted: !canViewProfitability,
-      requiredRoleDesc: 'RBAC',
-      isCore: false,
-    },
-    {
-      id: 'pricing_policies',
-      label: activeLang === 'vi' ? 'Chính Sách Định Giá & Sàn Lãi' : 'Pricing Policies',
-      icon: Sliders,
-      group: 'pricing',
-      action: () => onOpenPricingPolicies && onOpenPricingPolicies(),
-      restricted: !isAdminOrManager,
-      requiredRoleDesc: 'Manager',
-      isCore: false,
-    },
-    {
-      id: 'decision_workspace',
-      label: activeLang === 'vi' ? 'Phòng Quyết Định & Kịch Bản' : 'Decision Workspace',
-      icon: SlidersHorizontal,
-      group: 'pricing',
-      action: () => onOpenDecisionWorkspace && onOpenDecisionWorkspace(),
-      isCore: false,
-    },
-    {
       id: 'master_fee_library',
       label: activeLang === 'vi' ? 'Thư Viện Phí Chuẩn (215)' : 'Master Fee Library',
       icon: BookOpen,
@@ -793,9 +784,127 @@ export const Sidebar: React.FC<SidebarProps> = ({
       action: () => onOpenFeeLibrary && onOpenFeeLibrary(),
       isCore: true,
     },
+    {
+      id: 'pricing_contracts',
+      label: activeLang === 'vi' ? 'Hợp Đồng Cước Hãng Tàu' : 'Contracts Hub',
+      icon: FileSignature,
+      group: 'pricing',
+      action: () => onOpenContracts && onOpenContracts(),
+      badge: contractsCount > 0 ? contractsCount : null,
+      isCore: false,
+    },
+    // Sub-group: Định giá & đối soát AI
+    {
+      id: 'pricing_smart',
+      label: activeLang === 'vi' ? 'Trợ Lý Ghép Giá AI' : 'Smart Rate Assistant',
+      icon: WandSparkles,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenSmartAssistant && onOpenSmartAssistant(),
+      isCore: false,
+    },
+    {
+      id: 'competitor_radar',
+      label: activeLang === 'vi' ? 'Benchmark Đối Thủ (AI)' : 'Competitor Radar',
+      icon: Swords,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenCompetitorRadar && onOpenCompetitorRadar(),
+      isCore: true,
+    },
+    {
+      id: 'freight_rate_benchmarking',
+      label: activeLang === 'vi' ? 'Đối Soát Cước & Lãi P.72' : 'Freight Benchmark P.72',
+      icon: BarChart3,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenFreightRateBenchmarking && onOpenFreightRateBenchmarking(),
+      badge: 'P.72',
+      badgeTone: 'sky',
+      isCore: true,
+    },
+    {
+      id: 'smart_surcharges',
+      label: activeLang === 'vi' ? 'Phụ Phí Tuyến & Mùa (AI)' : 'Smart Surcharges (AI)',
+      icon: Tags,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenSmartSurcharge && onOpenSmartSurcharge(),
+      badge: smartSurchargesCount > 0 ? `${smartSurchargesCount}` : 'Auto',
+      badgeTone: 'sky',
+      isCore: true,
+    },
+    {
+      id: 'validity_surcharge_radar',
+      label: activeLang === 'vi' ? 'Hiệu Lực & GRI/PSS' : 'Validity & GRI Radar',
+      icon: Flame,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenValiditySurcharge && onOpenValiditySurcharge(),
+      isCore: false,
+    },
+    {
+      id: 'customs_tariff_ai',
+      label: activeLang === 'vi' ? 'Tra Mã HS & Thuế AI' : 'AI HS Code & Tariff',
+      icon: Calculator,
+      group: 'pricing',
+      subGroup: subLabels.priceAi,
+      action: () => onOpenHsCodeTariff && onOpenHsCodeTariff(),
+      isCore: false,
+    },
+    // Sub-group: Chiến lược giá & sàn lãi
+    {
+      id: 'pricing_profit',
+      label: activeLang === 'vi' ? 'Lợi Nhuận What-If' : 'Profit Intelligence',
+      icon: TrendingUp,
+      group: 'pricing',
+      subGroup: subLabels.priceStrategy,
+      action: () => onOpenProfitIntelligence && onOpenProfitIntelligence(),
+      restricted: !canViewProfitability,
+      requiredRoleDesc: 'RBAC',
+      isCore: false,
+    },
+    {
+      id: 'pricing_policies',
+      label: activeLang === 'vi' ? 'Chính Sách & Sàn Lãi' : 'Pricing Policies',
+      icon: Sliders,
+      group: 'pricing',
+      subGroup: subLabels.priceStrategy,
+      action: () => onOpenPricingPolicies && onOpenPricingPolicies(),
+      restricted: !isAdminOrManager,
+      requiredRoleDesc: 'Manager',
+      isCore: false,
+    },
+    {
+      id: 'concession_guard',
+      label: activeLang === 'vi' ? 'Đổi Trác Điều Khoản' : 'Concession Guard',
+      icon: Scale,
+      group: 'pricing',
+      subGroup: subLabels.priceStrategy,
+      action: () => onOpenConcessionGuard && onOpenConcessionGuard(),
+      isCore: false,
+    },
+    {
+      id: 'enterprise_tender_engine',
+      label: activeLang === 'vi' ? 'Đấu Thầu Nhà Máy' : 'Factory Tender Matrix',
+      icon: Building2,
+      group: 'pricing',
+      subGroup: subLabels.priceStrategy,
+      action: () => onOpenEnterpriseTender && onOpenEnterpriseTender(),
+      isCore: false,
+    },
+    {
+      id: 'decision_workspace',
+      label: activeLang === 'vi' ? 'Phòng Quyết Định' : 'Decision Workspace',
+      icon: SlidersHorizontal,
+      group: 'pricing',
+      subGroup: subLabels.priceStrategy,
+      action: () => onOpenDecisionWorkspace && onOpenDecisionWorkspace(),
+      isCore: false,
+    },
 
     // =========================================================================
-    // LUỒNG 3: VẬN HÀNH & ĐIỀU HÀNH LÔ HÀNG (OPERATIONS & CONTROL TOWER)
+    // 03. ĐIỀU HÀNH & LÔ HÀNG (OPERATIONS)
     // =========================================================================
     {
       id: 'ops_control_tower',
@@ -818,39 +927,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isCore: true,
     },
     {
-      id: 'expense_funding_hub',
-      label: activeLang === 'vi' ? 'Quỹ Chi: Công Ty & Cá Nhân' : 'Company & Personal Funds',
-      icon: Landmark,
-      group: 'operations',
-      action: () => onOpenExpenseFundingHub && onOpenExpenseFundingHub(),
-      badge: pendingPersonalReimburseCount > 0 ? pendingPersonalReimburseCount : undefined,
-      badgeTone: pendingPersonalReimburseCount > 0 ? 'rose' : 'default',
-      isCore: true,
-    },
-    {
-      id: 'payroll_studio',
-      label: activeLang === 'vi' ? 'Bảng Lương Đa Kỳ & E-Payslip' : 'Payroll & E-Payslips',
-      icon: Banknote,
-      group: 'operations',
-      action: () => onOpenPayrollStudio && onOpenPayrollStudio(),
-      restricted: !canViewProfitability,
-      requiredRoleDesc: 'RBAC',
-      isCore: true,
-    },
-    {
-      id: 'attendance_overtime',
-      label: activeLang === 'vi' ? 'Chấm Công & Tăng Ca (OT)' : 'Attendance & OT',
-      icon: CalendarCheck2,
-      group: 'operations',
-      action: () => onOpenAttendanceOvertime && onOpenAttendanceOvertime(),
-      restricted: !canViewProfitability,
-      requiredRoleDesc: 'RBAC',
-      badgeTone: 'emerald',
-      isCore: true,
-    },
-    {
       id: 'dem_det_port_radar',
-      label: activeLang === 'vi' ? 'Bộ Tính DEM/DET & Cảng Biển' : 'DEM/DET & Port Risk Radar',
+      label: activeLang === 'vi' ? 'DEM/DET & Cảng Biển' : 'DEM/DET & Port Radar',
       icon: Anchor,
       group: 'operations',
       action: () => onOpenDemDetPort && onOpenDemDetPort(),
@@ -859,7 +937,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'ops_action_center',
-      label: activeLang === 'vi' ? 'Hạn Chót & Hành Động Khẩn' : 'Deadline & Action Center',
+      label: activeLang === 'vi' ? 'Hạn Chót & Việc Khẩn' : 'Deadline & Action Center',
       icon: Clock,
       group: 'operations',
       action: () => onOpenActionCenter && onOpenActionCenter(),
@@ -867,48 +945,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badgeTone: deadlinesCount > 0 ? 'amber' : 'default',
       isCore: false,
     },
-    {
-      id: 'carrier_invoice_audit',
-      label: activeLang === 'vi' ? 'Đối Soát Hóa Đơn Hãng Tàu' : 'Carrier Invoice Audit',
-      icon: ShieldAlert,
-      group: 'operations',
-      action: () => onOpenCarrierInvoiceAudit && onOpenCarrierInvoiceAudit(),
-      isCore: false,
-    },
+    // Sub-group: Chứng từ & vận tải
     {
       id: 'ai_document_parser',
       label: activeLang === 'vi' ? 'Trích Xuất Chứng Từ AI' : 'AI Document Parser',
       icon: ScanText,
       group: 'operations',
+      subGroup: subLabels.opsDocs,
       action: () => onOpenDocumentParser && onOpenDocumentParser(),
       isCore: false,
     },
     {
       id: 'quotation_document_center',
-      label: activeLang === 'vi' ? 'Trung Tâm Tài Liệu & Vận Tải' : 'Document & Comm Hub',
+      label: activeLang === 'vi' ? 'Trung Tâm Tài Liệu' : 'Document & Comm Hub',
       icon: Layers,
       group: 'operations',
+      subGroup: subLabels.opsDocs,
       action: () => onOpenDocumentCenter && onOpenDocumentCenter(),
       isCore: false,
     },
 
     // =========================================================================
-    // LUỒNG 4: KHÁCH HÀNG & CÔNG NỢ (CRM & RECEIVABLES INTELLIGENCE)
+    // 04. TÀI CHÍNH, CÔNG NỢ & CHI NGOÀI (FINANCE & AR)
+    // =========================================================================
+    {
+      id: 'debit_note_management',
+      label: activeLang === 'vi' ? 'Quản Lý Debit Note' : 'Debit Note Management',
+      icon: Receipt,
+      group: 'finance',
+      action: () => onOpenDebitNoteManagement && onOpenDebitNoteManagement(),
+      isCore: true,
+    },
+    {
+      id: 'quotation_payments',
+      label: activeLang === 'vi' ? 'Thu Nợ & Công Nợ (AR)' : 'Payments & Receivables',
+      icon: CreditCard,
+      group: 'finance',
+      action: () => onOpenQuotationPayments && onOpenQuotationPayments(),
+      isCore: true,
+    },
+    {
+      id: 'expense_funding_hub',
+      label: activeLang === 'vi' ? 'Quỹ Chi & Hoàn Ứng' : 'Company & Personal Funds',
+      icon: Landmark,
+      group: 'finance',
+      subGroup: subLabels.finDisb,
+      action: () => onOpenExpenseFundingHub && onOpenExpenseFundingHub(),
+      badge: pendingPersonalReimburseCount > 0 ? pendingPersonalReimburseCount : undefined,
+      badgeTone: pendingPersonalReimburseCount > 0 ? 'rose' : 'default',
+      isCore: true,
+    },
+    {
+      id: 'carrier_invoice_audit',
+      label: activeLang === 'vi' ? 'Đối Soát HĐ Hãng Tàu' : 'Carrier Invoice Audit',
+      icon: ShieldAlert,
+      group: 'finance',
+      subGroup: subLabels.finDisb,
+      action: () => onOpenCarrierInvoiceAudit && onOpenCarrierInvoiceAudit(),
+      isCore: false,
+    },
+
+    // =========================================================================
+    // 05. KHÁCH HÀNG & NHÂN SỰ (CRM & HR)
     // =========================================================================
     {
       id: 'master_customers',
-      label: activeLang === 'vi' ? 'Danh Bạ Khách Hàng (CRM)' : 'Customer Directory',
+      label: activeLang === 'vi' ? 'Danh Bạ Khách Hàng' : 'Customer Directory',
       icon: Users,
-      group: 'crm',
+      group: 'crm_hr',
       action: onOpenCustomers,
       badge: customersCount > 0 ? customersCount : null,
       isCore: true,
     },
     {
       id: 'customer_360_hub',
-      label: activeLang === 'vi' ? 'Trung Tâm Khách Hàng 360°' : 'Customer 360° Hub',
+      label: activeLang === 'vi' ? 'Khách Hàng 360°' : 'Customer 360° Hub',
       icon: Target,
-      group: 'crm',
+      group: 'crm_hr',
       action: () => onOpenCustomer360 && onOpenCustomer360(),
       badge: '360°',
       badgeTone: 'sky',
@@ -916,33 +1029,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'customer_dna_power_map',
-      label: activeLang === 'vi' ? 'Giải Mã Khách Hàng (DNA)' : 'Customer DNA & Power Map',
+      label: activeLang === 'vi' ? 'Giải Mã Khách (DNA)' : 'Customer DNA & Power Map',
       icon: Dna,
-      group: 'crm',
+      group: 'crm_hr',
       action: () => onOpenCustomerDna && onOpenCustomerDna(),
       isCore: true,
     },
-    {
-      id: 'quotation_payments',
-      label: activeLang === 'vi' ? 'Kiểm Soát Thu Nợ & Công Nợ' : 'Payments & Receivables',
-      icon: CreditCard,
-      group: 'crm',
-      action: () => onOpenQuotationPayments && onOpenQuotationPayments(),
-      isCore: true,
-    },
-    {
-      id: 'debit_note_management',
-      label: activeLang === 'vi' ? 'Quản Lý Debit Note' : 'Debit Note Management',
-      icon: Receipt,
-      group: 'crm',
-      action: () => onOpenDebitNoteManagement && onOpenDebitNoteManagement(),
-      isCore: true,
-    },
+    // Sub-group: Chăm sóc & cơ hội
     {
       id: 'quotation_followup',
       label: activeLang === 'vi' ? 'Lịch Chăm Sóc Khách' : 'Follow-up Schedule',
       icon: Calendar,
-      group: 'crm',
+      group: 'crm_hr',
+      subGroup: subLabels.crmRadar,
       action: () => onOpenFollowUps && onOpenFollowUps(),
       isCore: false,
     },
@@ -950,7 +1049,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'engagement_radar',
       label: activeLang === 'vi' ? 'Radar Khách Trực Tuyến' : 'Live Engagement Radar',
       icon: Radio,
-      group: 'crm',
+      group: 'crm_hr',
+      subGroup: subLabels.crmRadar,
       action: () => onOpenEngagementRadar && onOpenEngagementRadar(),
       badge: activeEngagementsCount > 0 ? activeEngagementsCount : undefined,
       badgeTone: activeEngagementsCount > 0 ? 'emerald' : 'default',
@@ -958,29 +1058,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'opportunity_radar',
-      label: activeLang === 'vi' ? 'Radar Cơ Hội Kinh Doanh' : 'Opportunity Radar',
+      label: activeLang === 'vi' ? 'Radar Cơ Hội' : 'Opportunity Radar',
       icon: Activity,
-      group: 'crm',
+      group: 'crm_hr',
+      subGroup: subLabels.crmRadar,
       action: () => onOpenOpportunityRadar && onOpenOpportunityRadar(),
       isCore: false,
     },
-
-    // =========================================================================
-    // LUỒNG 5: HỆ THỐNG, DANH MỤC & QUẢN TRỊ (SYSTEM & MASTER GOVERNANCE)
-    // =========================================================================
+    // Sub-group: Nhân sự & tiền lương
     {
-      id: 'sys_integrity',
-      label: activeLang === 'vi' ? 'Kiểm Định Toàn Vẹn Dữ Liệu' : 'Data Integrity Health',
-      icon: ShieldCheck,
-      group: 'system',
-      action: () => onOpenIntegrityDashboard && onOpenIntegrityDashboard(),
-      badge: '1-Click',
+      id: 'attendance_overtime',
+      label: activeLang === 'vi' ? 'Chấm Công & Tăng Ca' : 'Attendance & OT',
+      icon: CalendarCheck2,
+      group: 'crm_hr',
+      subGroup: subLabels.hrPayroll,
+      action: () => onOpenAttendanceOvertime && onOpenAttendanceOvertime(),
+      restricted: !canViewProfitability,
+      requiredRoleDesc: 'RBAC',
       badgeTone: 'emerald',
       isCore: true,
     },
     {
+      id: 'payroll_studio',
+      label: activeLang === 'vi' ? 'Bảng Lương & E-Payslip' : 'Payroll & E-Payslips',
+      icon: Banknote,
+      group: 'crm_hr',
+      subGroup: subLabels.hrPayroll,
+      action: () => onOpenPayrollStudio && onOpenPayrollStudio(),
+      restricted: !canViewProfitability,
+      requiredRoleDesc: 'RBAC',
+      isCore: true,
+    },
+
+    // =========================================================================
+    // 06. BÁO CÁO & HỆ THỐNG (BI & SYSTEM)
+    // =========================================================================
+    {
       id: 'executive_cockpit',
-      label: activeLang === 'vi' ? 'Bảng Điều Hành Cockpit (BI)' : 'Executive Cockpit BI',
+      label: activeLang === 'vi' ? 'Executive Cockpit (BI)' : 'Executive Cockpit BI',
       icon: Compass,
       group: 'system',
       action: () => onOpenDashboard && onOpenDashboard('COCKPIT'),
@@ -990,18 +1105,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
       isCore: true,
     },
     {
+      id: 'sys_integrity',
+      label: activeLang === 'vi' ? 'Kiểm Định Dữ Liệu' : 'Data Integrity Health',
+      icon: ShieldCheck,
+      group: 'system',
+      action: () => onOpenIntegrityDashboard && onOpenIntegrityDashboard(),
+      badge: '1-Click',
+      badgeTone: 'emerald',
+      isCore: true,
+    },
+    // Sub-group: Báo cáo & KPIs (BI)
+    {
       id: 'analytics_overview',
-      label: activeLang === 'vi' ? 'Báo Cáo Tổng Quan & KPIs' : 'Analytics & KPIs',
+      label: activeLang === 'vi' ? 'Tổng Quan & KPIs' : 'Analytics & KPIs',
       icon: LayoutDashboard,
       group: 'system',
+      subGroup: subLabels.sysBi,
       action: () => onOpenDashboard && onOpenDashboard('OVERVIEW'),
       isCore: false,
     },
     {
       id: 'analytics_funnel',
-      label: activeLang === 'vi' ? 'Phễu Chuyển Đổi Báo Giá' : 'Conversion Funnel',
+      label: activeLang === 'vi' ? 'Phễu Chuyển Đổi' : 'Conversion Funnel',
       icon: TrendingUp,
       group: 'system',
+      subGroup: subLabels.sysBi,
       action: () => onOpenDashboard && onOpenDashboard('FUNNEL'),
       isCore: false,
     },
@@ -1010,46 +1138,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Hiệu Suất Sales' : 'Sales Performance',
       icon: BarChart3,
       group: 'system',
+      subGroup: subLabels.sysBi,
       action: () => onOpenDashboard && onOpenDashboard('SALES'),
       isCore: false,
     },
     {
       id: 'analytics_lanes',
-      label: activeLang === 'vi' ? 'Phân Tích Tuyến Vận Chuyển' : 'Trade Lanes Analytics',
+      label: activeLang === 'vi' ? 'Phân Tích Tuyến' : 'Trade Lanes Analytics',
       icon: MapIcon,
       group: 'system',
+      subGroup: subLabels.sysBi,
       action: () => onOpenDashboard && onOpenDashboard('LANES_SERVICES'),
       isCore: false,
     },
-    {
-      id: 'sys_profile',
-      label: activeLang === 'vi' ? 'Hồ Sơ Doanh Nghiệp' : 'Company Profile',
-      icon: Building2,
-      group: 'system',
-      action: () => onOpenCompanyProfile('profile'),
-      isCore: true,
-    },
-    {
-      id: 'sys_financial',
-      label: activeLang === 'vi' ? 'Cấu Hình Tài Chính & Thuế' : 'Financial & Tax Engine',
-      icon: Receipt,
-      group: 'system',
-      action: () => onOpenCompanyProfile('financial'),
-      isCore: false,
-    },
-    {
-      id: 'sys_sales_bank',
-      label: activeLang === 'vi' ? 'Tài Khoản Ngân Hàng' : 'Bank Accounts',
-      icon: UserCheck,
-      group: 'system',
-      action: () => onOpenCompanyProfile('sales'),
-      isCore: false,
-    },
+    // Sub-group: Danh mục dữ liệu nền
     {
       id: 'master_suppliers',
       label: activeLang === 'vi' ? 'Hãng Tàu & Nhà Xe' : 'Carriers & Suppliers',
       icon: Ship,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterRateHub && onOpenMasterRateHub('SUPPLIERS'),
       isCore: false,
     },
@@ -1058,6 +1166,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Mã Cước & Khoản Phí' : 'Charge Master',
       icon: Layers,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterRateHub && onOpenMasterRateHub('CHARGES'),
       badge: chargeMastersCount > 0 ? chargeMastersCount : null,
       isCore: false,
@@ -1067,6 +1176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Danh Mục Phụ Phí' : 'Surcharges Catalog',
       icon: Receipt,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: onOpenSurchargeCatalog,
       badge: surchargesCount > 0 ? surchargesCount : null,
       isCore: false,
@@ -1076,22 +1186,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Cảng Biển & Sân Bay' : 'Ports & Locations',
       icon: Anchor,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterDataReference && onOpenMasterDataReference('PORT'),
       isCore: false,
     },
     {
       id: 'master_containers',
-      label: activeLang === 'vi' ? 'Quy Cách Container & Xe' : 'Containers & Trucks',
+      label: activeLang === 'vi' ? 'Quy Cách Cont & Xe' : 'Containers & Trucks',
       icon: Box,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterDataReference && onOpenMasterDataReference('CONTAINER_TYPE'),
       isCore: false,
     },
     {
       id: 'master_incoterms',
-      label: activeLang === 'vi' ? 'Điều Khoản Incoterms 2020' : 'Incoterms Rules',
+      label: activeLang === 'vi' ? 'Incoterms 2020' : 'Incoterms Rules',
       icon: FileCheck2,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterDataReference && onOpenMasterDataReference('INCOTERM'),
       isCore: false,
     },
@@ -1100,7 +1213,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Điều Khoản Thanh Toán' : 'Payment Terms',
       icon: CreditCard,
       group: 'system',
+      subGroup: subLabels.sysMaster,
       action: () => onOpenMasterDataReference && onOpenMasterDataReference('PAYMENT_TERM'),
+      isCore: false,
+    },
+    // Sub-group: Cài đặt & bảo mật
+    {
+      id: 'sys_profile',
+      label: activeLang === 'vi' ? 'Hồ Sơ Doanh Nghiệp' : 'Company Profile',
+      icon: Building2,
+      group: 'system',
+      subGroup: subLabels.sysAdmin,
+      action: () => onOpenCompanyProfile('profile'),
+      isCore: true,
+    },
+    {
+      id: 'sys_financial',
+      label: activeLang === 'vi' ? 'Tài Chính & Thuế' : 'Financial & Tax Engine',
+      icon: Receipt,
+      group: 'system',
+      subGroup: subLabels.sysAdmin,
+      action: () => onOpenCompanyProfile('financial'),
+      isCore: false,
+    },
+    {
+      id: 'sys_sales_bank',
+      label: activeLang === 'vi' ? 'Tài Khoản Ngân Hàng' : 'Bank Accounts',
+      icon: UserCheck,
+      group: 'system',
+      subGroup: subLabels.sysAdmin,
+      action: () => onOpenCompanyProfile('sales'),
       isCore: false,
     },
     {
@@ -1108,14 +1250,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: activeLang === 'vi' ? 'Nhật Ký Kiểm Toán' : 'Audit Logs',
       icon: History,
       group: 'system',
+      subGroup: subLabels.sysAdmin,
       action: () => onOpenMasterRateHub && onOpenMasterRateHub('AUDIT'),
       isCore: false,
     },
     {
       id: 'sys_backup',
-      label: activeLang === 'vi' ? 'Sao Lưu & Khôi Phục Cloud' : 'Data Backup & Restore',
+      label: activeLang === 'vi' ? 'Sao Lưu & Khôi Phục' : 'Data Backup & Restore',
       icon: Database,
       group: 'system',
+      subGroup: subLabels.sysAdmin,
       action: onOpenDataBackup,
       isCore: false,
     },
@@ -1126,11 +1270,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (!searchQuery.trim()) return allNavItems;
     const q = searchQuery.toLowerCase().trim();
     return allNavItems.filter(item => 
-      item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q)
+      item.label.toLowerCase().includes(q) ||
+      item.id.toLowerCase().includes(q) ||
+      (item.subGroup && item.subGroup.toLowerCase().includes(q))
     );
   }, [allNavItems, searchQuery]);
 
-  // 5 Workflow-Centric Groups (Enterprise IA)
+  // 6 Clean Workflow-Centric Groups
   const workflowGroups: { 
     key: SidebarGroupKey; 
     index: number;
@@ -1138,112 +1284,162 @@ export const Sidebar: React.FC<SidebarProps> = ({
     englishTitle: string;
     icon: React.FC<{ className?: string }>;
     quickCount?: string | number;
+    allowedLenses: SidebarLensKey[];
   }[] = [
     { 
       key: 'commercial', 
       index: 1,
-      title: activeLang === 'vi' ? 'Kinh Doanh & Báo Giá' : 'Commercial & Deal Desk', 
-      englishTitle: 'Commercial & Deal Desk',
+      title: activeLang === 'vi' ? 'Báo Giá & Bán Hàng' : 'Commercial & Sales', 
+      englishTitle: 'Commercial & Sales',
       icon: Briefcase,
-      quickCount: savedQuotes.length > 0 ? savedQuotes.length : undefined
+      quickCount: savedQuotes.length > 0 ? savedQuotes.length : undefined,
+      allowedLenses: ['ALL', 'SALES', 'MANAGER'],
     },
     { 
       key: 'pricing', 
       index: 2,
-      title: activeLang === 'vi' ? 'Biểu Cước & Trí Tuệ Giá' : 'Pricing & Carrier Intelligence', 
-      englishTitle: 'Pricing & Carrier Intelligence',
+      title: activeLang === 'vi' ? 'Biểu Cước & Định Giá' : 'Pricing & AI', 
+      englishTitle: 'Pricing & AI',
       icon: TrendingUp,
-      quickCount: rateMastersCount > 0 ? rateMastersCount : undefined
+      quickCount: rateMastersCount > 0 ? rateMastersCount : undefined,
+      allowedLenses: ['ALL', 'SALES', 'PRICING', 'MANAGER'],
     },
     { 
       key: 'operations', 
       index: 3,
-      title: activeLang === 'vi' ? 'Vận Hành & Điều Hành Lô Hàng' : 'Operations & Control Tower', 
-      englishTitle: 'Operations & Control Tower',
+      title: activeLang === 'vi' ? 'Điều Hành & Lô Hàng' : 'Operations', 
+      englishTitle: 'Operations',
       icon: Ship,
-      quickCount: (exceptionsCount + deadlinesCount > 0) ? `${exceptionsCount + deadlinesCount} việc` : undefined
+      quickCount: (exceptionsCount + deadlinesCount > 0) ? `${exceptionsCount + deadlinesCount}` : (shipmentsCount > 0 ? shipmentsCount : undefined),
+      allowedLenses: ['ALL', 'OPS', 'MANAGER'],
     },
     { 
-      key: 'crm', 
+      key: 'finance', 
       index: 4,
-      title: activeLang === 'vi' ? 'Khách Hàng & Công Nợ' : 'CRM & Receivables Intelligence', 
-      englishTitle: 'CRM & Receivables Intelligence',
+      title: activeLang === 'vi' ? 'Tài Chính & Chi Ngoài' : 'Finance & AR', 
+      englishTitle: 'Finance & AR',
+      icon: Receipt,
+      quickCount: pendingPersonalReimburseCount > 0 ? `${pendingPersonalReimburseCount} chờ` : undefined,
+      allowedLenses: ['ALL', 'OPS', 'FINANCE', 'MANAGER'],
+    },
+    { 
+      key: 'crm_hr', 
+      index: 5,
+      title: activeLang === 'vi' ? 'Khách Hàng & Nhân Sự' : 'CRM & HR', 
+      englishTitle: 'CRM & HR',
       icon: Users,
-      quickCount: customersCount > 0 ? `${customersCount} KH` : undefined
+      quickCount: customersCount > 0 ? `${customersCount} KH` : undefined,
+      allowedLenses: ['ALL', 'SALES', 'FINANCE', 'MANAGER'],
     },
     { 
       key: 'system', 
-      index: 5,
-      title: activeLang === 'vi' ? 'Hệ Thống, Danh Mục & Quản Trị' : 'System & Master Governance', 
-      englishTitle: 'System & Master Governance',
+      index: 6,
+      title: activeLang === 'vi' ? 'Báo Cáo & Hệ Thống' : 'BI & System', 
+      englishTitle: 'BI & System',
       icon: ShieldCheck,
-      quickCount: '1-Click'
+      quickCount: undefined,
+      allowedLenses: ['ALL', 'FINANCE', 'PRICING', 'MANAGER'],
     },
   ];
 
+  const visibleWorkflowGroups = useMemo(() => {
+    if (sidebarLens === 'ALL') return workflowGroups;
+    return workflowGroups.filter((g) => g.allowedLenses.includes(sidebarLens));
+  }, [workflowGroups, sidebarLens]);
+
   const areAllWorkflowsExpanded = useMemo(() => {
-    return workflowGroups.every(g => expandedGroups[g.key]);
-  }, [workflowGroups, expandedGroups]);
+    return visibleWorkflowGroups.every(g => expandedGroups[g.key]);
+  }, [visibleWorkflowGroups, expandedGroups]);
 
   const toggleAllWorkflows = () => {
     const nextState = !areAllWorkflowsExpanded;
-    const next: Record<string, boolean> = {};
-    workflowGroups.forEach(g => {
+    const next: Record<string, boolean> = { ...expandedGroups };
+    visibleWorkflowGroups.forEach(g => {
       next[g.key] = nextState;
     });
     setExpandedGroups(next);
     persistExpandedGroups(next);
+    if (!nextState) setExpandedSubGroups({});
   };
 
   const pinnedItems = useMemo(() => {
     return allNavItems.filter(item => pinnedIds.includes(item.id));
   }, [allNavItems, pinnedIds]);
 
-  // Minimalist mode thematic groups - 5 Workflow Core Highlights
+  // Minimalist mode thematic groups - Unified 6 Core Highlights
   const minimalSections = useMemo(() => {
-    return [
+    const sections: Array<{
+      id: string;
+      key: SidebarGroupKey;
+      title: string;
+      icon: React.FC<{ className?: string }>;
+      allowedLenses: SidebarLensKey[];
+      items: NavItem[];
+    }> = [
       {
         id: 'min_commercial',
-        title: activeLang === 'vi' ? '1. Kinh Doanh & Báo Giá' : '1. Commercial & Deal Desk',
+        key: 'commercial',
+        title: activeLang === 'vi' ? '1. Báo Giá & Bán Hàng' : '1. Commercial & Sales',
         icon: Briefcase,
+        allowedLenses: ['ALL', 'SALES', 'MANAGER'],
         items: allNavItems.filter(i => 
-          ['smart_quotation_workspace', 'quotations_all', 'rfq_inbox', 'deal_closing_accelerator', 'route_presets_hub'].includes(i.id)
+          ['smart_quotation_workspace', 'quotations_all', 'rfq_inbox', 'route_presets_hub', 'deal_closing_accelerator'].includes(i.id)
         ),
       },
       {
         id: 'min_pricing',
-        title: activeLang === 'vi' ? '2. Biểu Cước & Trí Tuệ Giá' : '2. Pricing & Rates',
+        key: 'pricing',
+        title: activeLang === 'vi' ? '2. Biểu Cước & Định Giá' : '2. Pricing & AI',
         icon: TrendingUp,
+        allowedLenses: ['ALL', 'SALES', 'PRICING', 'MANAGER'],
         items: allNavItems.filter(i => 
-          ['pricing_rates', 'master_fee_library', 'exchange_rate_hub', 'pricing_search', 'competitor_radar', 'freight_rate_benchmarking'].includes(i.id)
+          ['pricing_rates', 'exchange_rate_hub', 'pricing_search', 'master_fee_library', 'freight_rate_benchmarking'].includes(i.id)
         ),
       },
       {
         id: 'min_operations',
-        title: activeLang === 'vi' ? '3. Vận Hành & Điều Hành Lô Hàng' : '3. Operations & Control Tower',
+        key: 'operations',
+        title: activeLang === 'vi' ? '3. Điều Hành & Lô Hàng' : '3. Operations',
         icon: Ship,
+        allowedLenses: ['ALL', 'OPS', 'MANAGER'],
         items: allNavItems.filter(i => 
-          ['ops_control_tower', 'ops_shipments', 'expense_funding_hub', 'payroll_studio', 'attendance_overtime', 'dem_det_port_radar'].includes(i.id)
+          ['ops_control_tower', 'ops_shipments', 'dem_det_port_radar'].includes(i.id)
         ),
       },
       {
-        id: 'min_crm',
-        title: activeLang === 'vi' ? '4. Khách Hàng & Công Nợ' : '4. CRM & Receivables',
-        icon: Users,
+        id: 'min_finance',
+        key: 'finance',
+        title: activeLang === 'vi' ? '4. Tài Chính & Chi Ngoài' : '4. Finance & AR',
+        icon: Receipt,
+        allowedLenses: ['ALL', 'OPS', 'FINANCE', 'MANAGER'],
         items: allNavItems.filter(i => 
-          ['master_customers', 'customer_360_hub', 'customer_dna_power_map', 'quotation_payments', 'debit_note_management'].includes(i.id)
+          ['debit_note_management', 'quotation_payments', 'expense_funding_hub'].includes(i.id)
+        ),
+      },
+      {
+        id: 'min_crm_hr',
+        key: 'crm_hr',
+        title: activeLang === 'vi' ? '5. Khách Hàng & Nhân Sự' : '5. CRM & HR',
+        icon: Users,
+        allowedLenses: ['ALL', 'SALES', 'FINANCE', 'MANAGER'],
+        items: allNavItems.filter(i => 
+          ['master_customers', 'customer_360_hub', 'attendance_overtime', 'payroll_studio'].includes(i.id)
         ),
       },
       {
         id: 'min_system',
-        title: activeLang === 'vi' ? '5. Hệ Thống, Danh Mục & Quản Trị' : '5. System & Governance',
+        key: 'system',
+        title: activeLang === 'vi' ? '6. Báo Cáo & Hệ Thống' : '6. BI & System',
         icon: ShieldCheck,
+        allowedLenses: ['ALL', 'FINANCE', 'PRICING', 'MANAGER'],
         items: allNavItems.filter(i => 
-          ['sys_integrity', 'executive_cockpit', 'sys_profile'].includes(i.id)
+          ['executive_cockpit', 'sys_integrity', 'sys_profile'].includes(i.id)
         ),
       },
     ];
-  }, [allNavItems, activeLang]);
+    if (sidebarLens === 'ALL') return sections;
+    return sections.filter((s) => s.allowedLenses.includes(sidebarLens));
+  }, [allNavItems, activeLang, sidebarLens]);
 
   // Curated list for collapsed mode (Top 10 essential tools only, prevents 50+ icon vertical overflow)
   const collapsedNavItems = useMemo(() => {
@@ -1292,13 +1488,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'operations':
         return {
           badge: hasActiveChild ? activeBadge : inactiveBadge,
-          icon: hasActiveChild ? 'text-teal-400' : 'text-slate-400',
+          icon: hasActiveChild ? 'text-emerald-400' : 'text-slate-400',
           container: hasActiveChild ? activeContainer : inactiveContainer
         };
-      case 'crm':
+      case 'finance':
         return {
           badge: hasActiveChild ? activeBadge : inactiveBadge,
           icon: hasActiveChild ? 'text-amber-400' : 'text-slate-400',
+          container: hasActiveChild ? activeContainer : inactiveContainer
+        };
+      case 'crm_hr':
+        return {
+          badge: hasActiveChild ? activeBadge : inactiveBadge,
+          icon: hasActiveChild ? 'text-teal-400' : 'text-slate-400',
           container: hasActiveChild ? activeContainer : inactiveContainer
         };
       case 'system':
@@ -1340,7 +1542,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           tooltipIcon: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/25',
           chipActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40',
         };
-      case 'crm':
+      case 'finance':
         return {
           idle: 'text-amber-300/80 bg-amber-500/[0.08] border-amber-400/15',
           hover: 'group-hover:text-amber-200 group-hover:bg-amber-500/20 group-hover:border-amber-400/35',
@@ -1348,6 +1550,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           bar: 'bg-amber-400',
           tooltipIcon: 'text-amber-300 bg-amber-500/15 border-amber-400/25',
           chipActive: 'bg-amber-500/25 text-amber-200 border-amber-400/40',
+        };
+      case 'crm_hr':
+        return {
+          idle: 'text-teal-300/80 bg-teal-500/[0.08] border-teal-400/15',
+          hover: 'group-hover:text-teal-200 group-hover:bg-teal-500/20 group-hover:border-teal-400/35',
+          activeRail: 'bg-teal-600 text-white border-teal-400/50 shadow-[0_6px_18px_-4px_rgba(20,184,166,0.5)]',
+          bar: 'bg-teal-400',
+          tooltipIcon: 'text-teal-300 bg-teal-500/15 border-teal-400/25',
+          chipActive: 'bg-teal-500/25 text-teal-200 border-teal-400/40',
         };
       case 'system':
       default:
@@ -1716,6 +1927,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
+        {/* Department Quick Lens Filter Bar */}
+        {!isCollapsed && !searchQuery && (
+          <div className="px-2.5 pb-2 shrink-0 relative z-10">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5" role="tablist" aria-label="Lọc nhanh theo bộ phận">
+              {([
+                { key: 'ALL', label: activeLang === 'vi' ? 'Tất cả' : 'All' },
+                { key: 'SALES', label: 'Sales' },
+                { key: 'PRICING', label: 'Pricing' },
+                { key: 'OPS', label: 'OPS' },
+                { key: 'FINANCE', label: activeLang === 'vi' ? 'Kế toán' : 'Finance' },
+                { key: 'MANAGER', label: activeLang === 'vi' ? 'Quản lý' : 'Manager' },
+              ] as Array<{ key: SidebarLensKey; label: string }>).map((lens) => {
+                const active = sidebarLens === lens.key;
+                return (
+                  <button
+                    key={lens.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleLensChange(lens.key)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                      active
+                        ? 'bg-blue-500/20 text-blue-200 border-blue-400/40 font-semibold'
+                        : 'bg-white/[0.03] text-slate-400 border-transparent hover:text-slate-200 hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {lens.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Pinned Favorites Quick Strip */}
         {!isCollapsed && !searchQuery && pinnedItems.length > 0 && (
           <div className="px-2.5 py-1.5 border-b border-white/[0.07] shrink-0 bg-[#0F182D]/60 relative z-10">
@@ -1909,7 +2154,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {activeLang === 'vi' ? 'Xem tất cả tính năng' : 'Show All Modules'}
                       </div>
                       <div className="text-[10px] text-slate-500">
-                        {activeLang === 'vi' ? 'Mở rộng 5 luồng công tác chuyên sâu' : 'Expand 5 complete enterprise workflows'}
+                        {activeLang === 'vi' ? 'Mở rộng 6 nhóm chức năng đầy đủ' : 'Expand 6 complete workflow groups'}
                       </div>
                     </div>
                   </div>
@@ -1918,35 +2163,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
           ) : (
-            /* FULL WORKSPACE: 5 Workflow-Centric Desks */
+            /* FULL WORKSPACE: 6 Workflow-Centric Groups with 2-Tier Collapsible Sub-Folders */
             <>
               {/* Top View Controls Header */}
-              <div className="flex items-center justify-between gap-1.5 pb-2 px-0.5">
+              <div className="flex items-center justify-between gap-1.5 pb-1.5 px-0.5">
                 <button
                   type="button"
                   onClick={toggleMinimalMode}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-300 text-[11px] font-medium transition-colors cursor-pointer press-physics focus-ring-physics"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-300 text-[11px] font-medium transition-colors cursor-pointer press-physics focus-ring-physics whitespace-nowrap"
                 >
-                  <Eye className="w-3 h-3 text-blue-400" />
-                  <span>{activeLang === 'vi' ? 'Bật chế độ tối giản' : 'Switch to Minimalist View'}</span>
+                  <Eye className="w-3 h-3 text-blue-400 shrink-0" />
+                  <span>{activeLang === 'vi' ? 'Chế độ tối giản' : 'Minimalist View'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={toggleAllWorkflows}
-                  className="px-2 py-1.5 rounded-lg bg-[#111C33] hover:bg-[#16233F] border border-white/[0.08] text-slate-400 hover:text-slate-200 text-[10px] font-medium transition-colors cursor-pointer shrink-0 press-physics focus-ring-physics"
-                  title={areAllWorkflowsExpanded ? 'Thu gọn tất cả luồng' : 'Mở rộng tất cả luồng'}
+                  className="px-2 py-1.5 rounded-lg bg-[#111C33] hover:bg-[#16233F] border border-white/[0.08] text-slate-400 hover:text-slate-200 text-[10px] font-medium transition-colors cursor-pointer shrink-0 press-physics focus-ring-physics whitespace-nowrap"
+                  title={areAllWorkflowsExpanded ? 'Thu gọn tất cả nhóm' : 'Mở rộng tất cả nhóm'}
                 >
                   {areAllWorkflowsExpanded 
-                    ? (activeLang === 'vi' ? 'Thu gọn tất cả' : 'Collapse all') 
+                    ? (activeLang === 'vi' ? 'Thu gọn' : 'Collapse') 
                     : (activeLang === 'vi' ? 'Mở tất cả' : 'Expand all')}
                 </button>
               </div>
 
-              {/* 5 Enterprise Workflow Groups */}
-              <div className="space-y-2">
-                {workflowGroups.map((group) => {
+              {/* 6 Enterprise Workflow Groups */}
+              <div className="space-y-1.5">
+                {visibleWorkflowGroups.map((group) => {
                   const groupItems = allNavItems.filter(item => item.group === group.key);
                   if (groupItems.length === 0) return null;
+
+                  const primaryItems = groupItems.filter(i => !i.subGroup);
+                  const subGroupMap = new Map<string, NavItem[]>();
+                  groupItems.forEach((item) => {
+                    if (item.subGroup) {
+                      const existing = subGroupMap.get(item.subGroup) || [];
+                      existing.push(item);
+                      subGroupMap.set(item.subGroup, existing);
+                    }
+                  });
+                  const subGroupEntries = Array.from(subGroupMap.entries());
 
                   const isExpanded = expandedGroups[group.key] ?? false;
                   const GroupIcon = group.icon;
@@ -1958,7 +2214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       key={group.key} 
                       className={`rounded-xl border transition-all ${groupStyles.container}`}
                     >
-                      {/* Workflow Desk Header */}
+                      {/* Workflow Group Header */}
                       <button
                         type="button"
                         onClick={() => toggleGroup(group.key)}
@@ -1980,7 +2236,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0 ml-1.5">
-                          {group.quickCount && (
+                          {group.quickCount !== undefined && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded font-mono text-slate-400 bg-[#0B1324]/70 border border-white/[0.07]">
                               {group.quickCount}
                             </span>
@@ -1989,10 +2245,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
                       </button>
 
-                      {/* Workflow Module List */}
+                      {/* Primary Items + Compact Collapsible Sub-Folders */}
                       {isExpanded && (
-                        <div className="px-1.5 pb-1.5 pt-0.5 space-y-0.5 border-t border-white/[0.06]">
-                          {groupItems.map((item) => renderModuleItem(item))}
+                        <div className="px-1.5 pb-1.5 pt-1 space-y-0.5 border-t border-white/[0.06]">
+                          {primaryItems.map((item) => renderModuleItem(item))}
+
+                          {subGroupEntries.length > 0 && (
+                            <div className="pt-1 space-y-0.5">
+                              {subGroupEntries.map(([subName, items]) => {
+                                const subKey = `${group.key}::${subName}`;
+                                const subHasActive = items.some((i) => i.id === activeRouteId);
+                                const isSubOpen = expandedSubGroups[subKey] ?? subHasActive;
+
+                                return (
+                                  <div key={subKey} className="rounded-lg bg-white/[0.02] border border-white/[0.04]">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleSubGroup(subKey)}
+                                      className={`w-full flex items-center justify-between px-2 py-1.5 text-left rounded-lg cursor-pointer transition-colors ${
+                                        subHasActive
+                                          ? 'text-blue-200 font-semibold'
+                                          : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]'
+                                      }`}
+                                      aria-expanded={isSubOpen}
+                                    >
+                                      <span className="text-[10.5px] font-medium truncate flex items-center gap-1.5">
+                                        {isSubOpen ? (
+                                          <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+                                        ) : (
+                                          <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
+                                        )}
+                                        <span className="truncate">{subName}</span>
+                                      </span>
+                                      <span className="text-[10px] font-mono text-slate-500 ml-2 shrink-0">
+                                        {items.length}
+                                      </span>
+                                    </button>
+
+                                    {isSubOpen && (
+                                      <div className="px-1 pb-1 pt-0.5 space-y-0.5 border-t border-white/[0.04]">
+                                        {items.map((item) => renderModuleItem(item))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

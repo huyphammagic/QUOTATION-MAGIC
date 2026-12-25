@@ -34,11 +34,12 @@ import {
   Trophy,
   Columns2,
   Rows,
-  BarChart2
+  BarChart2,
+  Wallet
 } from 'lucide-react';
 import { PaymentStatusBadge } from './payment/PaymentStatusBadge';
 
-export type WorkspaceTab = 'DETAILS' | 'TERMS' | 'COMMUNICATION' | 'ALL';
+export type WorkspaceTab = 'DETAILS' | 'TERMS' | 'COMMUNICATION' | 'DISBURSEMENT' | 'ALL';
 
 interface QuotationWorkspaceHeaderProps {
   quote: QuoteData;
@@ -66,6 +67,8 @@ interface QuotationWorkspaceHeaderProps {
   onOpenHsCodeTariff?: () => void;
   onOpenFreightRateBenchmarking?: () => void;
   onOpenDebitNote?: () => void;
+  onOpenDisbursements?: () => void;
+  unbilledDisbursementCount?: number;
   onOpenStatementOfAccount?: () => void;
   onOpenMultiOptionQuote?: () => void;
   onOpenRoutePresets?: () => void;
@@ -105,6 +108,8 @@ export const QuotationWorkspaceHeader: React.FC<QuotationWorkspaceHeaderProps> =
   onOpenHsCodeTariff,
   onOpenFreightRateBenchmarking,
   onOpenDebitNote,
+  onOpenDisbursements,
+  unbilledDisbursementCount = 0,
   onOpenStatementOfAccount,
   onOpenMultiOptionQuote,
   onOpenRoutePresets,
@@ -551,6 +556,30 @@ export const QuotationWorkspaceHeader: React.FC<QuotationWorkspaceHeaderProps> =
                     </button>
                   )}
 
+                  {onOpenDisbursements && (
+                    <button
+                      type="button"
+                      onClick={() => { onOpenDisbursements(); setIsToolsDropdownOpen(false); }}
+                      className="w-full flex items-center justify-between p-2 rounded-xl text-xs hover:bg-slate-50 transition text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Wallet className="w-3.5 h-3.5 text-amber-600" />
+                        <div>
+                          <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <span>Biểu Mẫu Chi Ngoài (Disbursement)</span>
+                            {unbilledDisbursementCount > 0 && (
+                              <span className="text-[10px] text-amber-700 font-mono font-bold">
+                                ({unbilledDisbursementCount})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500">Quản lý chi hộ tách biệt khỏi báo giá chính</div>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-3 h-3 text-slate-300" />
+                    </button>
+                  )}
+
                   {onOpenDebitNote && (
                     <button
                       type="button"
@@ -805,6 +834,28 @@ export const QuotationWorkspaceHeader: React.FC<QuotationWorkspaceHeaderProps> =
             <MessageSquare className="w-3.5 h-3.5 text-teal-600" />
             <span>Giao Tiếp & Lịch Sử</span>
             {activeTab === 'COMMUNICATION' && (
+              <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-blue-600 rounded-full" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange('DISBURSEMENT')}
+            className={`relative flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer shrink-0 press-physics-subtle focus-ring-physics-light overflow-hidden whitespace-nowrap ${
+              activeTab === 'DISBURSEMENT'
+                ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+            title="Biểu mẫu chuyên biệt quản lý & tổng hợp phí chi ngoài (local expense disbursement) tách biệt hoàn toàn với báo giá chính"
+          >
+            <Wallet className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>Chi Ngoài (Disbursement)</span>
+            {unbilledDisbursementCount > 0 && (
+              <span className="font-mono text-[11px] font-bold text-amber-700">
+                ({unbilledDisbursementCount})
+              </span>
+            )}
+            {activeTab === 'DISBURSEMENT' && (
               <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-blue-600 rounded-full" />
             )}
           </button>
