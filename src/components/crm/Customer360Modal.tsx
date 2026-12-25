@@ -5,9 +5,10 @@ import {
   DollarSign, RefreshCw, Star, ShieldAlert, Award, ChevronRight, Check,
   Radar, SlidersHorizontal, CreditCard, Shield, AlertTriangle, 
   Receipt, ArrowRight, Eye, ExternalLink, Search, Lock, Unlock, 
-  Navigation, Anchor, Box, Plane, Truck, HelpCircle, Ship
+  Navigation, Anchor, Box, Plane, Truck, HelpCircle, Ship, Route
 } from 'lucide-react';
 import { CustomerRecord, QuoteData, Currency } from '../../types/logistics';
+import { RateMasterItem } from '../../types/masterRate';
 import { ShipmentRecord } from '../../types/shipment';
 import { ContractRecord } from '../../types/contract';
 import { 
@@ -30,6 +31,8 @@ import { LogActivityModal } from './LogActivityModal';
 import { CreateFollowUpModal } from './CreateFollowUpModal';
 import { CreateOpportunityModal } from './CreateOpportunityModal';
 import { CreateRateReviewModal } from './CreateRateReviewModal';
+import { CustomerTradeLanesTab } from './CustomerTradeLanesTab';
+import { CustomerTradeLane, CustomerTradeLaneApplyMode } from '../../types/customerTradeLane';
 
 interface Customer360ModalProps {
   isOpen: boolean;
@@ -39,6 +42,7 @@ interface Customer360ModalProps {
   companyId?: string;
   user?: { email?: string; name?: string };
   quotes?: QuoteData[];
+  rateMasters?: RateMasterItem[];
   shipments?: ShipmentRecord[];
   contracts?: ContractRecord[];
   onSelectCustomerForQuote?: (customer: CustomerRecord) => void;
@@ -47,6 +51,8 @@ interface Customer360ModalProps {
   onOpenDebitNoteForQuote?: (quote: QuoteData) => void;
   onOpenStatementOfAccount?: (customerName: string) => void;
   onOpenQuoteDetail?: (quote: QuoteData) => void;
+  initialTab?: 'OVERVIEW' | 'LANES' | 'FINANCE_CREDIT' | 'QUOTATIONS' | 'SHIPMENTS' | 'TIMELINE' | 'FOLLOW_UPS' | 'RATE_REVIEWS' | 'OPPORTUNITIES' | 'CONTACTS';
+  onApplyCustomerLane?: (customer: CustomerRecord, lane: CustomerTradeLane, mode: CustomerTradeLaneApplyMode) => void;
 }
 
 export const Customer360Modal: React.FC<Customer360ModalProps> = ({
@@ -57,6 +63,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
   companyId = 'company_profile',
   user,
   quotes = [],
+  rateMasters = [],
   shipments = [],
   contracts = [],
   onSelectCustomerForQuote,
@@ -65,13 +72,16 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
   onOpenDebitNoteForQuote,
   onOpenStatementOfAccount,
   onOpenQuoteDetail,
+  initialTab,
+  onApplyCustomerLane,
 }) => {
   const [activeCustomer, setActiveCustomer] = useState<CustomerRecord>(initialCustomer);
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
 
   type TabKey = 
-    | 'OVERVIEW' 
+    | 'OVERVIEW'
+    | 'LANES'
     | 'FINANCE_CREDIT' 
     | 'QUOTATIONS' 
     | 'SHIPMENTS' 
@@ -81,7 +91,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
     | 'OPPORTUNITIES' 
     | 'CONTACTS';
 
-  const [activeTab, setActiveTab] = useState<TabKey>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab || 'OVERVIEW');
   const [loading, setLoading] = useState(true);
   
   // 360 Data State
@@ -112,6 +122,12 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
       setCreditTermDaysInput(String(initialCustomer.creditTermDays || 30));
     }
   }, [initialCustomer]);
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   const loadData = async () => {
     if (!activeCustomer?.id) return;
@@ -540,6 +556,19 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
             }`}
           >
             Tổng Quan Hồ Sơ
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('LANES')}
+            className={`py-2.5 px-3 text-xs font-bold border-b-2 transition flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${
+              activeTab === 'LANES'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Route className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span>Tuyến Thường Xuyên</span>
           </button>
 
           <button
@@ -1364,6 +1393,21 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                     </div>
                   )}
                 </div>
+              )}
+
+              {activeTab === 'LANES' && (
+                <CustomerTradeLanesTab
+                  customer={activeCustomer}
+                  companyId={companyId}
+                  actorName={user?.name || 'Sales Logistics'}
+                  quotes={quotes}
+                  rateMasters={rateMasters}
+                  onApplyLane={
+                    onApplyCustomerLane
+                      ? (lane, mode) => onApplyCustomerLane(activeCustomer, lane, mode)
+                      : undefined
+                  }
+                />
               )}
             </>
           )}

@@ -17,6 +17,18 @@ import {
   SalesRoadmapStage
 } from './types/logistics';
 import { RateMasterItem, ChargeMasterItem, RateHistoryItem } from './types/masterRate';
+import {
+  CustomerTradeLane,
+  CustomerTradeLaneApplyMode,
+  CustomerTradeLaneDraft,
+} from './types/customerTradeLane';
+import { CustomerTradeLaneService } from './services/crm/customerTradeLaneService';
+import {
+  buildRefreshedLaneDraftFromMasterRate,
+  detectSuggestedLanesFromHistory,
+  findLatestMasterRateForLane,
+  LaneRateMatchResult,
+} from './services/crm/customerTradeLaneIntelligence';
 import { DEFAULT_COMPANY_PROFILE, createEmptyQuote, DEFAULT_EXCHANGE_RATE } from './data/presets';
 import { generateQuoteNumber, calculateLineItem } from './utils/formatters';
 import { calculateQuote } from './services/pricing';
@@ -160,6 +172,7 @@ const SmartConcessionModal = lazyWithRetry(() => import('./components/concession
 const EnterpriseTenderModal = lazyWithRetry(() => import('./components/tender/EnterpriseTenderModal').then(m => ({ default: m.EnterpriseTenderModal })), 'EnterpriseTenderModal');
 const CustomerDnaPowerMapModal = lazyWithRetry(() => import('./components/crm/CustomerDnaPowerMapModal').then(m => ({ default: m.CustomerDnaPowerMapModal })), 'CustomerDnaPowerMapModal');
 const Customer360Modal = lazyWithRetry(() => import('./components/crm/Customer360Modal').then(m => ({ default: m.Customer360Modal })), 'Customer360Modal');
+const CustomerTradeLaneModal = lazyWithRetry(() => import('./components/crm/CustomerTradeLaneModal').then(m => ({ default: m.CustomerTradeLaneModal })), 'CustomerTradeLaneModal');
 const CarrierInvoiceAuditModal = lazyWithRetry(() => import('./components/carrierAudit/CarrierInvoiceAuditModal').then(m => ({ default: m.CarrierInvoiceAuditModal })), 'CarrierInvoiceAuditModal');
 const QuotationPaymentHubModal = lazyWithRetry(() => import('./components/payment/QuotationPaymentHubModal').then(m => ({ default: m.QuotationPaymentHubModal })), 'QuotationPaymentHubModal');
 const AiDocumentParserModal = lazyWithRetry(() => import('./components/documentParser/AiDocumentParserModal').then(m => ({ default: m.AiDocumentParserModal })), 'AiDocumentParserModal');
@@ -800,8 +813,124 @@ export default function App() {
   // Customer 360° Hub
   const [isCustomer360Open, setIsCustomer360Open] = useState(false);
   const [customerFor360, setCustomerFor360] = useState<CustomerRecord | null>(null);
+  const [customer360InitialTab, setCustomer360InitialTab] = useState<'OVERVIEW' | 'LANES'>('OVERVIEW');
 
-  const handleOpenCustomer360 = (cust?: CustomerRecord) => {
+  // Customer-Specific Frequent Trade Lanes (single bounded Firestore listener, 0ms RAM reads)
+  const [allCustomerTradeLanes, setAllCustomerTradeLanes] = useState<CustomerTradeLane[]>(() =>
+    CustomerTradeLaneService.getAllLanes()
+  );
+  const [tradeLaneModalDraft, setTradeLaneModalDraft] = useState<CustomerTradeLaneDraft | null>(null);
+
+  useEffect(() => {
+    const refresh = () => setAllCustomerTradeLanes(CustomerTradeLaneService.getAllLanes());
+    window.addEventListener('customer-trade-lanes-updated', refresh);
+    const unsubscribe = CustomerTradeLaneService.subscribeToCustomerTradeLanesSync((lanes) => {
+      setAllCustomerTradeLanes(lanes);
+    });
+    return () => {
+      window.removeEventListener('customer-trade-lanes-updated', refresh);
+      unsubscribe();
+    };
+  }, []);
+
+  const activeCustomerLanes = useMemo(() => {
+    if (!quote.customer?.id && !quote.customer?.code && !quote.customer?.companyName && !quote.customer?.customerName) {
+      return [];
+    }
+    return CustomerTradeLaneService.getLanesForCustomer(quote.customer);
+  }, [
+    allCustomerTradeLanes,
+    quote.customer?.id,
+    quote.customer?.code,
+    quote.customer?.companyName,
+    quote.customer?.customerName,
+  ]);
+
+  const activeCustomerSuggestedLanes = useMemo(() => {
+    if (!quote.customer?.id && !quote.customer?.code && !quote.customer?.companyName && !quote.customer?.customerName) {
+      return [];
+    }
+    return detectSuggestedLanesFromHistory(
+      quote.customer as CustomerRecord,
+      savedQuotes,
+      activeCustomerLanes,
+      2,
+      quote.exchangeRate || 25400
+    );
+  }, [
+    quote.customer?.id,
+    quote.customer?.code,
+    quote.customer?.taxId,
+    quote.customer?.companyName,
+    quote.customer?.customerName,
+    savedQuotes,
+    activeCustomerLanes,
+    quote.exchangeRate,
+  ]);
+
+  const activeCustomerLaneRateMatches = useMemo(() => {
+    const map = new Map<string, LaneRateMatchResult>();
+    if (activeCustomerLanes.length === 0 || rates.length === 0) return map;
+    const today = new Date().toISOString().slice(0, 10);
+    for (const lane of activeCustomerLanes) {
+      const m = findLatestMasterRateForLane(lane, rates, today);
+      if (m) map.set(lane.id, m);
+    }
+    return map;
+  }, [activeCustomerLanes, rates]);
+
+  const handleQuickSaveSuggestedLane = (draft: CustomerTradeLaneDraft) => {
+    const saved = CustomerTradeLaneService.upsertLane(
+      draft,
+      company.salesRepName || 'Sales Logistics'
+    );
+    showToast(`Đã lưu tuyến gợi ý "${saved.name}" cho ${saved.customerName}`);
+  };
+
+  const handleRefreshLaneRate = (lane: CustomerTradeLane, match: LaneRateMatchResult) => {
+    const refreshed = buildRefreshedLaneDraftFromMasterRate(
+      lane,
+      match,
+      quote.exchangeRate || 25400
+    );
+    CustomerTradeLaneService.upsertLane(
+      refreshed,
+      company.salesRepName || 'Sales Logistics'
+    );
+    showToast(`Đã cập nhật giá cước nền mới cho tuyến ${lane.pol} → ${lane.pod}`);
+  };
+
+  const handleApplyCustomerLane = (
+    lane: CustomerTradeLane,
+    mode: CustomerTradeLaneApplyMode = 'OVERWRITE_CURRENT',
+    customerOverride?: CustomerRecord | null
+  ) => {
+    setQuote((prev) =>
+      CustomerTradeLaneService.applyLaneToQuote(prev, lane, mode, customerOverride)
+    );
+    CustomerTradeLaneService.recordLaneUsage(lane.id, quote.quoteNumber);
+    setHasUnsavedChanges(true);
+    const modeLabel =
+      mode === 'ROUTE_ONLY'
+        ? 'tuyến vận chuyển'
+        : mode === 'APPEND_ITEMS_ONLY'
+        ? `${lane.items.length} dòng phí`
+        : `tuyến & ${lane.items.length} dòng phí`;
+    showToast(`Đã nạp ${modeLabel}: ${lane.pol} → ${lane.pod}`);
+  };
+
+  const handleOpenSaveCurrentQuoteAsLane = () => {
+    const matchedCustomer = customers.find(
+      (c) =>
+        (quote.customer?.id && c.id === quote.customer.id) ||
+        (quote.customer?.taxId && c.taxId === quote.customer.taxId) ||
+        (quote.customer?.companyName && c.companyName === quote.customer.companyName)
+    );
+    const draft = CustomerTradeLaneService.buildDraftFromQuote(quote, matchedCustomer || null);
+    setTradeLaneModalDraft(draft);
+  };
+
+  const handleOpenCustomer360 = (cust?: CustomerRecord, tab: 'OVERVIEW' | 'LANES' = 'OVERVIEW') => {
     const target = cust || (quote.customer?.companyName ? (customers.find(c => c.companyName === quote.customer.companyName || (quote.customer.taxId && c.taxId === quote.customer.taxId)) || {
       id: quote.customer.id || 'current_customer',
       code: quote.customer.code || 'KH-CURRENT',
@@ -821,6 +950,7 @@ export default function App() {
     if (target) {
       setCustomerFor360(target as CustomerRecord);
     }
+    setCustomer360InitialTab(tab);
     setIsCustomer360Open(true);
   };
   const handleApplyMultiOptionToActiveQuote = (selectedOption: any) => {
@@ -3585,6 +3715,15 @@ export default function App() {
                             onSaveToCrm={handleSaveCurrentCustomerToCrm}
                             onSelectCustomer={handleSelectCustomerForQuote}
                             isSavingToCrm={isSavingCustomerToCrm}
+                            customerLanes={activeCustomerLanes}
+                            suggestedCustomerLanes={activeCustomerSuggestedLanes}
+                            laneRateMatches={activeCustomerLaneRateMatches}
+                            canSaveLane={Boolean(quote.shipment?.pol?.trim() || quote.shipment?.pod?.trim() || quote.items?.length > 0)}
+                            onApplyCustomerLane={(lane, mode) => handleApplyCustomerLane(lane, mode)}
+                            onSaveCurrentQuoteAsLane={handleOpenSaveCurrentQuoteAsLane}
+                            onQuickSaveSuggestedLane={handleQuickSaveSuggestedLane}
+                            onRefreshLaneRate={handleRefreshLaneRate}
+                            onOpenCustomerLanesManager={() => handleOpenCustomer360(undefined, 'LANES')}
                             errors={customerFormErrors}
                             shakeTrigger={formValidationShakeTrigger}
                           />
@@ -3683,6 +3822,15 @@ export default function App() {
                         onSaveToCrm={handleSaveCurrentCustomerToCrm}
                         onSelectCustomer={handleSelectCustomerForQuote}
                         isSavingToCrm={isSavingCustomerToCrm}
+                        customerLanes={activeCustomerLanes}
+                        suggestedCustomerLanes={activeCustomerSuggestedLanes}
+                        laneRateMatches={activeCustomerLaneRateMatches}
+                        canSaveLane={Boolean(quote.shipment?.pol?.trim() || quote.shipment?.pod?.trim() || quote.items?.length > 0)}
+                        onApplyCustomerLane={(lane, mode) => handleApplyCustomerLane(lane, mode)}
+                        onSaveCurrentQuoteAsLane={handleOpenSaveCurrentQuoteAsLane}
+                        onQuickSaveSuggestedLane={handleQuickSaveSuggestedLane}
+                        onRefreshLaneRate={handleRefreshLaneRate}
+                        onOpenCustomerLanesManager={() => handleOpenCustomer360(undefined, 'LANES')}
                         errors={customerFormErrors}
                         shakeTrigger={formValidationShakeTrigger}
                       />
@@ -5337,6 +5485,7 @@ export default function App() {
               email: company.salesRepEmail || 'sales@logistics.vn'
             }}
             quotes={savedQuotes}
+            rateMasters={rates}
             shipments={decisionShipments}
             contracts={decisionContracts}
             onSelectCustomerForQuote={(selectedCust) => {
@@ -5357,6 +5506,29 @@ export default function App() {
               setIsCustomer360Open(false);
               setActiveRouteId('quotation_workbench');
               showToast(`⚡ Đã nạp báo giá ${targetQ.quoteNumber} lên bàn làm việc!`);
+            }}
+            initialTab={customer360InitialTab}
+            onApplyCustomerLane={(selectedCust, lane, mode) => {
+              handleApplyCustomerLane(lane, mode, selectedCust);
+              setIsCustomer360Open(false);
+              setActiveRouteId('quotation_workbench');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Save Current Quote As Customer Trade Lane Modal */}
+      {tradeLaneModalDraft && (
+        <Suspense fallback={null}>
+          <CustomerTradeLaneModal
+            isOpen={Boolean(tradeLaneModalDraft)}
+            onClose={() => setTradeLaneModalDraft(null)}
+            initialDraft={tradeLaneModalDraft}
+            isFromQuote={true}
+            actorName={company.salesRepName || 'Sales Logistics'}
+            exchangeRate={quote.exchangeRate || 25400}
+            onSaved={(savedLane) => {
+              showToast(`Đã lưu tuyến quen "${savedLane.name}" cho ${savedLane.customerName}`);
             }}
           />
         </Suspense>

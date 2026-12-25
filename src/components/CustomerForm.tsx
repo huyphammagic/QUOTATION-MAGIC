@@ -24,6 +24,16 @@ import {
   Wand2,
   Sparkles
 } from 'lucide-react';
+import {
+  CustomerTradeLane,
+  CustomerTradeLaneApplyMode,
+  CustomerTradeLaneDraft,
+} from '../types/customerTradeLane';
+import {
+  LaneRateMatchResult,
+  SuggestedTradeLaneFromHistory,
+} from '../services/crm/customerTradeLaneIntelligence';
+import { CustomerQuickLanesBar } from './crm/CustomerQuickLanesBar';
 
 export interface CustomerFormErrors {
   quoteNumber?: string;
@@ -282,6 +292,15 @@ interface CustomerFormProps {
   isSavingToCrm?: boolean;
   onOpenCustomer360?: () => void;
   onOpenStatementOfAccount?: () => void;
+  customerLanes?: CustomerTradeLane[];
+  suggestedCustomerLanes?: SuggestedTradeLaneFromHistory[];
+  laneRateMatches?: Map<string, LaneRateMatchResult>;
+  canSaveLane?: boolean;
+  onApplyCustomerLane?: (lane: CustomerTradeLane, mode: CustomerTradeLaneApplyMode) => void;
+  onSaveCurrentQuoteAsLane?: () => void;
+  onQuickSaveSuggestedLane?: (draft: CustomerTradeLaneDraft) => void;
+  onRefreshLaneRate?: (lane: CustomerTradeLane, match: LaneRateMatchResult) => void;
+  onOpenCustomerLanesManager?: () => void;
   errors?: CustomerFormErrors;
   shakeTrigger?: number;
 }
@@ -302,6 +321,15 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   isSavingToCrm = false,
   onOpenCustomer360,
   onOpenStatementOfAccount,
+  customerLanes,
+  suggestedCustomerLanes,
+  laneRateMatches,
+  canSaveLane = false,
+  onApplyCustomerLane,
+  onSaveCurrentQuoteAsLane,
+  onQuickSaveSuggestedLane,
+  onRefreshLaneRate,
+  onOpenCustomerLanesManager,
   errors,
   shakeTrigger = 0,
 }) => {
@@ -1064,6 +1092,21 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         )}
 
       </div>
+
+      {onApplyCustomerLane && (customer.companyName?.trim() || customer.customerName?.trim()) && (
+        <CustomerQuickLanesBar
+          customerName={customer.companyName || customer.customerName}
+          lanes={customerLanes || []}
+          suggestedLanes={suggestedCustomerLanes}
+          laneRateMatches={laneRateMatches}
+          canSaveCurrentQuote={canSaveLane}
+          onApplyLane={onApplyCustomerLane}
+          onSaveCurrentQuoteAsLane={onSaveCurrentQuoteAsLane}
+          onQuickSaveSuggestedLane={onQuickSaveSuggestedLane}
+          onRefreshLaneRate={onRefreshLaneRate}
+          onOpenManager={onOpenCustomerLanesManager}
+        />
+      )}
 
     </div>
   );

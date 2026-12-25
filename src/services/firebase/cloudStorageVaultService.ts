@@ -25,6 +25,7 @@ export type VaultModuleKey =
   | 'attendance_records'
   | 'parsed_documents'
   | 'customer_dna'
+  | 'customer_trade_lanes'
   | 'competitor_intel'
   | 'route_presets'
   | 'route_preset_favorites'
@@ -66,6 +67,7 @@ export const VAULT_MODULE_CATALOG: VaultModuleDescriptor[] = [
   { key: 'attendance_records', labelVi: 'Chấm Công Ngày & Tăng Ca (OT)', category: 'FINANCE', isArray: true },
   { key: 'parsed_documents', labelVi: 'Chứng Từ AI Document Parser', category: 'OPERATIONS', isArray: true },
   { key: 'customer_dna', labelVi: 'Customer DNA & Power Map', category: 'OPERATIONS', isArray: true },
+  { key: 'customer_trade_lanes', labelVi: 'Tuyến Vận Chuyển Thường Xuyên Theo Khách Hàng', category: 'PRICING', isArray: true },
   { key: 'competitor_intel', labelVi: 'Hồ Sơ Đối Thủ Cạnh Tranh', category: 'PRICING', isArray: true },
   { key: 'route_presets', labelVi: 'Mẫu Tuyến Đường Tùy Chỉnh', category: 'PRICING', isArray: true },
   { key: 'route_preset_favorites', labelVi: 'Tuyến Đường Yêu Thích', category: 'PRICING', isArray: true },
@@ -237,6 +239,7 @@ function shouldFilterSyntheticForModule(key: VaultModuleKey): boolean {
     key === 'attendance_records' ||
     key === 'parsed_documents' ||
     key === 'customer_dna' ||
+    key === 'customer_trade_lanes' ||
     key === 'multi_options'
   );
 }
