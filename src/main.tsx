@@ -9,7 +9,20 @@ import './index.css';
 
 // Global guard for unhandled promise rejections so async errors do not silently crash UI
 window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
-  console.error('[UnhandledRejection]', event.reason);
+  const reason = event.reason;
+  const message = reason instanceof Error ? reason.message : String(reason ?? '');
+  const stack = reason instanceof Error ? (reason.stack ?? '') : '';
+
+  // Ignore expected Vite HMR WebSocket rejection in environments where HMR is disabled
+  if (
+    message.includes('WebSocket closed without opened') ||
+    (stack.includes('@vite/client') && message.includes('WebSocket'))
+  ) {
+    event.preventDefault();
+    return;
+  }
+
+  console.error('[UnhandledRejection]', reason);
 });
 
 // Global handler for Vite dynamic import failures (e.g. stale chunks after deployment)

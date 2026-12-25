@@ -54,6 +54,15 @@ interface QuotationTemplateBuilderModalProps {
 
 type StudioTab = 'design' | 'sections' | 'brand';
 
+function cloneTemplate<T>(value: T | null | undefined): T | null {
+  if (!value) return null;
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return value;
+  }
+}
+
 export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderModalProps> = ({
   isOpen,
   onClose,
@@ -63,7 +72,7 @@ export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderMod
   const [templates, setTemplates] = useState<QuotationTemplate[]>(() => getCachedQuotationTemplates());
   const [selectedTemplate, setSelectedTemplate] = useState<QuotationTemplate | null>(() => {
     const cached = getCachedQuotationTemplates();
-    return cached.length > 0 ? JSON.parse(JSON.stringify(cached.find((t) => t.isDefault) || cached[0])) : null;
+    return cloneTemplate(cached.find((t) => t.isDefault) || cached[0]);
   });
   const [activeTab, setActiveTab] = useState<StudioTab>('design');
   const [previewCurrency, setPreviewCurrency] = useState<QuoteCurrency>(sampleQuote.quoteCurrency || 'USD');
@@ -87,7 +96,7 @@ export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderMod
       setTemplates(list);
       setSelectedTemplate((prev) => {
         if (prev && list.some((t) => t.id === prev.id)) return prev;
-        return JSON.parse(JSON.stringify(list.find((t) => t.isDefault) || list[0]));
+        return cloneTemplate(list.find((t) => t.isDefault) || list[0]);
       });
     });
     return () => {
@@ -127,7 +136,7 @@ export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderMod
 
   const handleSelectTemplate = (t: QuotationTemplate) => {
     setConfirmDeleteId(null);
-    setSelectedTemplate(JSON.parse(JSON.stringify(t)));
+    setSelectedTemplate(cloneTemplate(t));
   };
 
   const handleCreateNew = () => {
@@ -139,8 +148,9 @@ export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderMod
   };
 
   const handleDuplicate = (t: QuotationTemplate) => {
+    const baseClone = cloneTemplate(t) || t;
     const clone: QuotationTemplate = {
-      ...JSON.parse(JSON.stringify(t)),
+      ...baseClone,
       id: `tmpl-${Date.now()}`,
       name: `${t.name} (Bản sao)`,
       code: `${t.code}_COPY`.slice(0, 24),
@@ -168,7 +178,7 @@ export const QuotationTemplateBuilderModal: React.FC<QuotationTemplateBuilderMod
     }
     const refreshed = await getQuotationTemplates();
     setTemplates(refreshed);
-    setSelectedTemplate(refreshed.length > 0 ? JSON.parse(JSON.stringify(refreshed[0])) : null);
+    setSelectedTemplate(cloneTemplate(refreshed[0]));
     setConfirmDeleteId(null);
     onTemplatesUpdated?.();
     showToast('Đã xóa mẫu báo giá.');

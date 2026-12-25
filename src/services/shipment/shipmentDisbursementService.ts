@@ -255,19 +255,28 @@ export const ShipmentDisbursementService = {
     return this.getAllDisbursements().filter((r) => r.shipmentId === shipmentId);
   },
 
-  getUnbilledDisbursementsForContext(params: {
+  getDisbursementsForContext(params: {
     shipmentId?: string;
     quotationId?: string;
     quotationNumber?: string;
   }): ShipmentDisbursementRecord[] {
     const all = this.getAllDisbursements();
     return all.filter((r) => {
-      if (!r.isReimbursable || r.status !== 'UNBILLED') return false;
       if (params.shipmentId && r.shipmentId === params.shipmentId) return true;
       if (params.quotationId && r.quotationId === params.quotationId) return true;
       if (params.quotationNumber && r.quotationNumber === params.quotationNumber) return true;
       return false;
     });
+  },
+
+  getUnbilledDisbursementsForContext(params: {
+    shipmentId?: string;
+    quotationId?: string;
+    quotationNumber?: string;
+  }): ShipmentDisbursementRecord[] {
+    return this.getDisbursementsForContext(params).filter(
+      (r) => r.isReimbursable && r.status === 'UNBILLED'
+    );
   },
 
   /**
@@ -528,6 +537,7 @@ export const ShipmentDisbursementService = {
       totalAmount: d.totalAmount,
       exchangeRate: d.exchangeRate,
       isCustomCharge: true,
+      chargeKind: d.category === 'OTHER' || d.code?.startsWith('INC_') ? 'INCIDENTAL' : 'DISBURSEMENT',
       disbursementId: d.id,
       receiptRef: d.receiptRef,
       notes: noteParts.join(' • ') || undefined,

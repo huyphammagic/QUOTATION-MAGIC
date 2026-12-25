@@ -82,7 +82,9 @@ function mapLineItemToDebitNoteItem(item: LineItem, exchangeRate: number): Debit
     vatAmount,
     totalAmount,
     exchangeRate,
-    isCustomCharge: false
+    isCustomCharge: false,
+    chargeKind: 'QUOTE_BASE',
+    sourceQuoteItemId: item.id,
   };
 }
 
@@ -241,6 +243,74 @@ export function createDebitNoteFromQuote(
     approvedBy: 'Kế toán trưởng (Chief Accountant)',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
+  };
+
+  return recalculateDebitNote(draft);
+}
+
+/**
+ * Creates a separate Supplementary / Disbursement-Only Debit Note linked transparently to a parent D/N.
+ * Used exclusively for out-of-pocket advances, incidental extra fees, or missed quote charges.
+ */
+export function createSupplementaryDebitNoteFromQuote(
+  quote: QuoteData,
+  options: {
+    items: DebitNoteItem[];
+    debitNoteType?: 'SUPPLEMENTARY' | 'DISBURSEMENT_ONLY';
+    parentDebitNote?: DebitNoteRecord | null;
+    shipmentId?: string;
+    shipmentNumber?: string;
+    reason?: string;
+    existingCountForQuote?: number;
+  }
+): DebitNoteRecord {
+  const {
+    items,
+    debitNoteType = 'DISBURSEMENT_ONLY',
+    parentDebitNote,
+    shipmentId,
+    shipmentNumber,
+    reason,
+    existingCountForQuote = 0,
+  } = options;
+
+  const base = createDebitNoteFromQuote(quote, '01');
+  const seq = String(existingCountForQuote + 1).padStart(2, '0');
+  const cleanQuoteNum = (quote.quoteNumber || `QUOTE-${Date.now()}`).replace(/^LOG-/, '');
+  const prefix = debitNoteType === 'DISBURSEMENT_ONLY' ? 'DN-CHIHO' : 'DN-BS';
+  const debitNoteNumber = `${prefix}-${cleanQuoteNum}-${seq}`;
+
+  const receiptRefs = Array.from(
+    new Set(items.map((it) => it.receiptRef).filter(Boolean) as string[])
+  );
+  const parentRefText = parentDebitNote?.debitNoteNumber
+    ? ` (Liên kết đối chiếu với D/N gốc số ${parentDebitNote.debitNoteNumber})`
+    : '';
+  const receiptText = receiptRefs.length > 0
+    ? ` Chứng từ/Biên lai gốc đính kèm: ${receiptRefs.join(', ')}.`
+    : '';
+  const reasonText = reason?.trim()
+    ? ` Lý do phát sinh: ${reason.trim()}.`
+    : '';
+
+  const draft: DebitNoteRecord = {
+    ...base,
+    id: `dn_supp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    debitNoteNumber,
+    debitNoteType,
+    parentDebitNoteId: parentDebitNote?.id,
+    parentDebitNoteNumber: parentDebitNote?.debitNoteNumber,
+    supplementaryReason: reason?.trim() || 'Chi phí chi ngoài / phát sinh thực tế & phụ phí còn sót ngoài D/N chính',
+    shipmentId: shipmentId || parentDebitNote?.shipmentId,
+    shipmentNumber: shipmentNumber || parentDebitNote?.shipmentNumber,
+    shipment: parentDebitNote?.shipment ? { ...parentDebitNote.shipment } : base.shipment,
+    status: 'DRAFT',
+    items,
+    paymentTerms:
+      'Thanh toán bổ sung / hoàn ứng chi phí chi ngoài & phát sinh trong vòng 03 ngày làm việc kể từ ngày nhận Debit Note này.',
+    specialNotes: `Giấy báo nợ bổ sung thu các khoản phí chi ngoài / phát sinh thực tế cho đơn hàng ${quote.quoteNumber}${parentRefText}.${reasonText}${receiptText} Nội dung chuyển khoản: "${debitNoteNumber} ${quote.customer?.companyName || ''}".`,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   };
 
   return recalculateDebitNote(draft);

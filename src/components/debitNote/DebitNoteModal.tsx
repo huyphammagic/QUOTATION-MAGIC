@@ -41,12 +41,14 @@ import {
 } from '../../types/debitNote';
 import { 
   DebitNoteService, 
-  createDebitNoteFromQuote, 
+  createDebitNoteFromQuote,
+  createSupplementaryDebitNoteFromQuote,
   recalculateDebitNote, 
   generateVietQrUrl,
   DEFAULT_DEBIT_NOTE_BANKS 
 } from '../../services/debitNote/debitNoteService';
 import { ShipmentDisbursementService } from '../../services/shipment/shipmentDisbursementService';
+import { OrderExtraChargesTab } from './OrderExtraChargesTab';
 import { exportDebitNotePdf } from '../../utils/exportDebitNotePdf';
 import { exportDebitNoteExcel } from '../../utils/exportDebitNoteExcel';
 import { formatUSD, formatVND, formatNumberVND } from '../../utils/formatters';
@@ -87,7 +89,7 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
   onOpenPaymentHub,
   onOpenStatementOfAccount
 }) => {
-  const [activeTab, setActiveTab] = useState<'editor' | 'preview' | 'send' | 'history'>('editor');
+  const [activeTab, setActiveTab] = useState<'editor' | 'extra_charges' | 'preview' | 'send' | 'history'>('editor');
   const [debitNote, setDebitNote] = useState<DebitNoteRecord | null>(() => {
     if (!quote?.id) return null;
     const existingList = DebitNoteService.getDebitNotesForQuote(quote.id);
@@ -178,18 +180,31 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
 
   const [disbursementRefreshTick, setDisbursementRefreshTick] = useState(0);
 
-  // Unbilled customer advances / disbursements matching this Debit Note's shipment or quote
-  const unbilledDisbursements = useMemo(() => {
+  // ALL out-of-pocket & incidental disbursements for this order (shipment or quotation)
+  const allDisbursementsForContext = useMemo(() => {
     if (!isOpen || !quote) return [];
-    const existingDisbIds = new Set(
-      (debitNote?.items || []).map(it => it.disbursementId).filter(Boolean)
-    );
-    return ShipmentDisbursementService.getUnbilledDisbursementsForContext({
+    return ShipmentDisbursementService.getDisbursementsForContext({
       shipmentId: debitNote?.shipmentId,
       quotationId: debitNote?.quotationId || quote.id,
       quotationNumber: debitNote?.quotationNumber || quote.quoteNumber,
-    }).filter(d => !existingDisbIds.has(d.id));
-  }, [isOpen, quote?.id, quote?.quoteNumber, debitNote?.shipmentId, debitNote?.quotationId, debitNote?.items, disbursementRefreshTick]);
+    });
+  }, [isOpen, quote?.id, quote?.quoteNumber, debitNote?.shipmentId, debitNote?.quotationId, disbursementRefreshTick]);
+
+  // Unbilled customer advances / disbursements matching this Debit Note's shipment or quote
+  const unbilledDisbursements = useMemo(() => {
+    const existingDisbIds = new Set(
+      (debitNote?.items || []).map(it => it.disbursementId).filter(Boolean)
+    );
+    return allDisbursementsForContext.filter(
+      d => d.isReimbursable && d.status === 'UNBILLED' && !existingDisbIds.has(d.id)
+    );
+  }, [allDisbursementsForContext, debitNote?.items]);
+
+  // Total unbilled count for tab badge
+  const unbilledExtraCount = useMemo(
+    () => allDisbursementsForContext.filter(d => d.isReimbursable && d.status === 'UNBILLED').length,
+    [allDisbursementsForContext]
+  );
 
   // Save changes
   const handleSave = () => {
@@ -235,6 +250,81 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
     setDebitNote(saved);
     setAllNotesForQuote(prev => prev.map(item => item.id === saved.id ? saved : item));
     setDisbursementRefreshTick(t => t + 1);
+  };
+
+  // Create a brand-new standalone Debit Note strictly for selected out-of-pocket / incidental / missed fees
+  const handleCreateSupplementaryDn = (params: {
+    items: DebitNoteItem[];
+    disbursementIds: string[];
+    debitNoteType: 'DISBURSEMENT_ONLY' | 'SUPPLEMENTARY';
+    reason: string;
+  }) => {
+    if (!quote || params.items.length === 0) return;
+    const parentDn =
+      allNotesForQuote.find(
+        (dn) => dn.status !== 'CANCELLED' && (!dn.debitNoteType || dn.debitNoteType === 'STANDARD')
+      ) ||
+      allNotesForQuote.find((dn) => dn.status !== 'CANCELLED') ||
+      null;
+
+    const existingSuppCount = allNotesForQuote.filter(
+      (dn) => dn.debitNoteType === 'DISBURSEMENT_ONLY' || dn.debitNoteType === 'SUPPLEMENTARY'
+    ).length;
+
+    const draft = createSupplementaryDebitNoteFromQuote(quote, {
+      items: params.items,
+      debitNoteType: params.debitNoteType,
+      parentDebitNote: parentDn,
+      shipmentId: debitNote?.shipmentId,
+      shipmentNumber: debitNote?.shipmentNumber,
+      reason: params.reason,
+      existingCountForQuote: existingSuppCount,
+    });
+
+    const saved = DebitNoteService.saveDebitNote(draft);
+    if (params.disbursementIds.length > 0) {
+      ShipmentDisbursementService.markDisbursementsAsBilledToDebitNote(
+        params.disbursementIds,
+        saved,
+        saved.preparedBy || 'Kế toán'
+      );
+    }
+
+    setDebitNote(saved);
+    setAllNotesForQuote((prev) => [saved, ...prev]);
+    setDisbursementRefreshTick((t) => t + 1);
+    setActiveTab('preview');
+  };
+
+  // Append selected extra charges into the currently open Debit Note (anti-duplicate)
+  const handleAppendExtraChargesToCurrentDn = (params: {
+    items: DebitNoteItem[];
+    disbursementIds: string[];
+  }) => {
+    if (!debitNote || params.items.length === 0) return;
+    const existingDisbIds = new Set(
+      (debitNote.items || []).map((it) => it.disbursementId).filter(Boolean)
+    );
+    const uniqueNew = params.items.filter(
+      (it) => !it.disbursementId || !existingDisbIds.has(it.disbursementId)
+    );
+    if (uniqueNew.length === 0) return;
+
+    const updatedDn = recalculateDebitNote({
+      ...debitNote,
+      items: [...debitNote.items, ...uniqueNew],
+    });
+    const saved = DebitNoteService.saveDebitNote(updatedDn);
+    if (params.disbursementIds.length > 0) {
+      ShipmentDisbursementService.markDisbursementsAsBilledToDebitNote(
+        params.disbursementIds,
+        saved,
+        saved.preparedBy || 'Kế toán'
+      );
+    }
+    setDebitNote(saved);
+    setAllNotesForQuote((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
+    setDisbursementRefreshTick((t) => t + 1);
   };
 
   // Update item field
@@ -406,10 +496,21 @@ export const DebitNoteModal: React.FC<DebitNoteModalProps> = ({
   if (!isOpen || !quote || !debitNote) return null;
 
   // Email template content
-  const emailSubject = `[DEBIT NOTE] Yêu Cầu Thanh Toán Cước Dịch Vụ - Số: ${debitNote.debitNoteNumber} - Báo Giá: ${debitNote.quotationNumber}`;
+  const isSupplementaryDn =
+    debitNote.debitNoteType === 'SUPPLEMENTARY' || debitNote.debitNoteType === 'DISBURSEMENT_ONLY';
+  const emailSubject = isSupplementaryDn
+    ? `[DEBIT NOTE BỔ SUNG / CHI NGOÀI] Số: ${debitNote.debitNoteNumber} - Báo Giá: ${debitNote.quotationNumber}`
+    : `[DEBIT NOTE] Yêu Cầu Thanh Toán Cước Dịch Vụ - Số: ${debitNote.debitNoteNumber} - Báo Giá: ${debitNote.quotationNumber}`;
+  const supplementaryIntro = isSupplementaryDn
+    ? `Công ty chúng tôi xin gửi đến Quý Khách Giấy Báo Nợ Bổ Sung (Supplementary / Out-of-Pocket Debit Note) số: ${debitNote.debitNoteNumber}${
+        debitNote.parentDebitNoteNumber ? ` (bổ sung cho D/N gốc số ${debitNote.parentDebitNoteNumber})` : ''
+      }, bao gồm các khoản phí chi ngoài / phát sinh thực tế cho lô hàng theo Báo giá số ${debitNote.quotationNumber}.\n${
+        debitNote.supplementaryReason ? `Lý do phát sinh: ${debitNote.supplementaryReason}\n` : ''
+      }`
+    : `Công ty chúng tôi xin gửi đến Quý Khách Giấy Báo Nợ (Debit Note) số: ${debitNote.debitNoteNumber} cho lô hàng cước vận tải theo Báo giá số ${debitNote.quotationNumber}.`;
   const emailBody = `Kính gửi Quý Khách Hàng / Đối Tác: ${debitNote.customer.companyName || debitNote.customer.customerName},
 
-Công ty chúng tôi xin gửi đến Quý Khách Giấy Báo Nợ (Debit Note) số: ${debitNote.debitNoteNumber} cho lô hàng cước vận tải theo Báo giá số ${debitNote.quotationNumber}.
+${supplementaryIntro}
 
 Chi tiết lô hàng:
 - Tuyến vận chuyển: ${debitNote.shipment.pol} -> ${debitNote.shipment.pod} (${debitNote.shipment.mode})
@@ -452,6 +553,11 @@ ${debitNote.company.name}`;
                 <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-blue-500/30 text-blue-200 border border-blue-400/40">
                   {debitNote.debitNoteNumber}
                 </span>
+                {isSupplementaryDn && (
+                  <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-violet-500/25 text-violet-200 border border-violet-400/40">
+                    {debitNote.debitNoteType === 'DISBURSEMENT_ONLY' ? 'Chi Ngoài / Phát Sinh' : 'D/N Bổ Sung'}
+                  </span>
+                )}
                 <span className={`px-2 py-0.5 text-xs font-semibold rounded-md border ${
                   debitNote.status === 'PAID' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
                   debitNote.status === 'SENT' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' :
@@ -515,50 +621,67 @@ ${debitNote.company.name}`;
           <div className="flex items-center space-x-1">
             <button
               onClick={() => setActiveTab('editor')}
-              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'editor'
                   ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>1. Soạn Thảo & Cước Phí</span>
+              <span>1. Soạn Thảo</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('extra_charges')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'extra_charges'
+                  ? 'bg-white text-violet-700 shadow-xs border border-violet-200'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>2. Chi Ngoài & Phát Sinh</span>
+              {unbilledExtraCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold tabular-nums">
+                  {unbilledExtraCount}
+                </span>
+              )}
             </button>
 
             <button
               onClick={() => setActiveTab('preview')}
-              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'preview'
                   ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>2. Xem Trước Bản In A4 & VietQR</span>
+              <span>3. Xem A4 & VietQR</span>
             </button>
 
             <button
               onClick={() => setActiveTab('send')}
-              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'send'
                   ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>3. Gửi Khách Hàng (Email / Zalo)</span>
+              <span>4. Gửi Khách</span>
             </button>
 
             <button
               onClick={() => setActiveTab('history')}
-              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>4. Danh Sách D/N ({allNotesForQuote.length})</span>
+              <span>5. Lịch Sử ({allNotesForQuote.length})</span>
             </button>
           </div>
 
@@ -597,6 +720,19 @@ ${debitNote.company.name}`;
 
         {/* TAB BODY CONTENT */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50/50">
+
+          {/* TAB 2: QUẢN LÝ RIÊNG PHÍ CHI NGOÀI & PHÁT SINH CHO ĐƠN HÀNG */}
+          {activeTab === 'extra_charges' && (
+            <OrderExtraChargesTab
+              quote={quote}
+              currentDebitNote={debitNote}
+              allDebitNotesForQuote={allNotesForQuote}
+              disbursements={allDisbursementsForContext}
+              onRefreshDisbursements={() => setDisbursementRefreshTick((t) => t + 1)}
+              onCreateSupplementaryDn={handleCreateSupplementaryDn}
+              onAppendToCurrentDn={handleAppendExtraChargesToCurrentDn}
+            />
+          )}
 
           {/* TAB 1: SOẠN THẢO & ĐIỀU CHỈNH CHI PHÍ */}
           {activeTab === 'editor' && (
@@ -1828,8 +1964,13 @@ ${debitNote.company.name}`;
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                           <span className="font-bold text-slate-900 text-sm">{item.debitNoteNumber}</span>
+                          {(item.debitNoteType === 'DISBURSEMENT_ONLY' || item.debitNoteType === 'SUPPLEMENTARY') && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-100 text-violet-800">
+                              {item.debitNoteType === 'DISBURSEMENT_ONLY' ? 'Chi Ngoài' : 'Bổ Sung'}
+                            </span>
+                          )}
                           {isCurrent && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 text-white">
                               Đang Mở
@@ -1848,6 +1989,11 @@ ${debitNote.company.name}`;
 
                       <div className="text-xs text-slate-600 space-y-1 mb-3">
                         <p>Ngày phát hành: <strong>{item.issueDate}</strong> | Hạn: <strong>{item.dueDate}</strong></p>
+                        {item.parentDebitNoteNumber && (
+                          <p className="text-violet-700 font-medium">
+                            Liên kết D/N gốc: <span className="font-mono">{item.parentDebitNoteNumber}</span>
+                          </p>
+                        )}
                         <p>Số lượng hạng mục cước: <strong>{item.items.length} phí</strong></p>
                         <p className="text-base font-black text-blue-900 pt-1">
                           {item.finalCurrency === 'USD' ? formatUSD(item.finalAmountToPay) : formatVND(item.finalAmountToPay)} {item.finalCurrency}

@@ -64,7 +64,13 @@ export const SnoozeDeadlineModal: React.FC<SnoozeDeadlineModalProps> = ({
           setLoading(false);
           return;
         }
-        targetIso = new Date(customDateTime).toISOString();
+        const parsedCustom = new Date(customDateTime);
+        if (Number.isNaN(parsedCustom.getTime())) {
+          setError('Thời gian tạm hoãn không hợp lệ');
+          setLoading(false);
+          return;
+        }
+        targetIso = parsedCustom.toISOString();
       }
 
       await snoozeDeadline(deadline.id, targetIso, user, reason.trim() || undefined);

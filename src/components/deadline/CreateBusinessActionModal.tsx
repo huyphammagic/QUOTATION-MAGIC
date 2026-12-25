@@ -110,10 +110,12 @@ export const CreateBusinessActionModal: React.FC<CreateBusinessActionModalProps>
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !dueAt) return;
+    const parsedDueAt = new Date(dueAt);
+    if (Number.isNaN(parsedDueAt.getTime())) return;
 
     setIsSubmitting(true);
     try {
-      const dueAtIso = new Date(dueAt).toISOString();
+      const dueAtIso = parsedDueAt.toISOString();
       await createBusinessAction({
         companyId,
         actionType,

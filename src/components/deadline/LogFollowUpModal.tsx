@@ -89,11 +89,20 @@ export const LogFollowUpModal: React.FC<LogFollowUpModalProps> = ({
       return;
     }
 
+    let nextDueIso: string | undefined;
+    if (nextFollowUpDue) {
+      const parsedNext = new Date(nextFollowUpDue);
+      if (Number.isNaN(parsedNext.getTime())) {
+        setErrorMsg(isVi ? 'Thời gian follow-up tiếp theo không hợp lệ.' : 'Invalid next follow-up date.');
+        return;
+      }
+      nextDueIso = parsedNext.toISOString();
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
-      const nextDueIso = nextFollowUpDue ? new Date(nextFollowUpDue).toISOString() : undefined;
 
       await logBusinessActionTouchpoint({
         actionId: action.id,

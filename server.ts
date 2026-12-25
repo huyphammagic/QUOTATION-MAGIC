@@ -1212,14 +1212,9 @@ app.post("/api/ai/freight-rate-benchmark", async (req, res) => {
       currentSellingRate, 
       currentMargin,
       customerName 
-    } = req.body;
+    } = req.body || {};
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({ success: false, error: "GEMINI_API_KEY is not configured" });
-    }
-
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = getGeminiClient();
 
     const prompt = `Bạn là Chuyên gia Chiến lược Định giá Cước Quốc tế & Tối ưu Biên Lợi nhuận Hàng hải (International Freight Pricing & Profit Margin Strategist).
 Hãy phân tích dữ liệu đối soát cước và thị trường sau đây:
@@ -1253,13 +1248,13 @@ Trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm backticks markd
   "confidenceScore": number
 }`;
 
-    const response = await ai.models.generateContent({
+    const response = await callGeminiWithTimeout(() => ai.models.generateContent({
       model: "gemini-3.8-flash",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
       },
-    });
+    }));
 
     const text = response.text || "{}";
     const cleanedText = text.replace(/```json/g, "").replace(/```/g, "").trim();

@@ -46,6 +46,21 @@ export const LogActivityModal: React.FC<LogActivityModalProps> = ({
       return;
     }
 
+    const parsedOccurred = new Date(occurredAt);
+    if (Number.isNaN(parsedOccurred.getTime())) {
+      setError('Thời gian diễn ra hoạt động không hợp lệ / Invalid activity time.');
+      return;
+    }
+    let parsedNextDueIso: string | undefined;
+    if (nextActionDue) {
+      const parsedNextDue = new Date(nextActionDue);
+      if (Number.isNaN(parsedNextDue.getTime())) {
+        setError('Hạn hành động tiếp theo không hợp lệ / Invalid next action due date.');
+        return;
+      }
+      parsedNextDueIso = parsedNextDue.toISOString();
+    }
+
     setIsSubmitting(true);
     setError(null);
     try {
@@ -54,7 +69,7 @@ export const LogActivityModal: React.FC<LogActivityModalProps> = ({
         customerId,
         customerName,
         activityType,
-        occurredAt: new Date(occurredAt).toISOString(),
+        occurredAt: parsedOccurred.toISOString(),
         createdBy: user?.email || 'user',
         createdByName: user?.name || 'User',
         relatedEntityType,
@@ -63,7 +78,7 @@ export const LogActivityModal: React.FC<LogActivityModalProps> = ({
         summary: summary.trim(),
         details: details.trim() || undefined,
         nextAction: nextAction.trim() || undefined,
-        nextActionDue: nextActionDue ? new Date(nextActionDue).toISOString() : undefined,
+        nextActionDue: parsedNextDueIso,
         visibility: 'INTERNAL',
       }, user);
 

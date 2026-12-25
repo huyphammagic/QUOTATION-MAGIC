@@ -65,6 +65,12 @@ export const CreateFollowUpModal: React.FC<CreateFollowUpModalProps> = ({
       return;
     }
 
+    const parsedDueDate = new Date(dueDate);
+    if (Number.isNaN(parsedDueDate.getTime())) {
+      setError('Ngày hạn xử lý không hợp lệ / Invalid due date.');
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
     try {
@@ -82,7 +88,7 @@ export const CreateFollowUpModal: React.FC<CreateFollowUpModalProps> = ({
         ownerName,
         followUpType,
         priority,
-        dueDate: new Date(dueDate).toISOString(),
+        dueDate: parsedDueDate.toISOString(),
         status: 'OPEN',
         notes: notes.trim(),
         nextAction: nextAction.trim() || undefined,

@@ -123,15 +123,35 @@ export async function exportDebitNotePdf(dn: DebitNoteRecord): Promise<void> {
   doc.roundedRect(rightBoxX, headerStartY - 0.5, rightBoxW, metaBoxHeight, 1.5, 1.5, 'FD');
 
   // Title inside right box
+  const isSupplementaryPdf =
+    dn.debitNoteType === 'SUPPLEMENTARY' || dn.debitNoteType === 'DISBURSEMENT_ONLY';
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(9.8);
+  doc.setFontSize(isSupplementaryPdf ? 8.8 : 9.8);
   doc.setTextColor(30, 58, 138); // Blue-900
-  doc.text('DEBIT NOTE / GIẤY BÁO NỢ', rightBoxX + rightBoxW / 2, headerStartY + 3.6, { align: 'center' });
+  doc.text(
+    isSupplementaryPdf
+      ? normalizeUnicode('DEBIT NOTE BỔ SUNG / CHI NGOÀI')
+      : 'DEBIT NOTE / GIẤY BÁO NỢ',
+    rightBoxX + rightBoxW / 2,
+    headerStartY + 3.6,
+    { align: 'center' }
+  );
 
   doc.setFont('Roboto', 'normal');
-  doc.setFontSize(6.6);
+  doc.setFontSize(6.2);
   doc.setTextColor(100, 116, 139);
-  doc.text('CHỨNG TỪ THU TIỀN CƯỚC & DỊCH VỤ LOGISTICS', rightBoxX + rightBoxW / 2, headerStartY + 6.8, { align: 'center' });
+  doc.text(
+    isSupplementaryPdf
+      ? normalizeUnicode(
+          dn.parentDebitNoteNumber
+            ? `PHÍ PHÁT SINH & CHI HỘ • REF: ${dn.parentDebitNoteNumber}`
+            : 'CHỨNG TỪ THU PHÍ CHI NGOÀI & PHÁT SINH'
+        )
+      : 'CHỨNG TỪ THU TIỀN CƯỚC & DỊCH VỤ LOGISTICS',
+    rightBoxX + rightBoxW / 2,
+    headerStartY + 6.8,
+    { align: 'center' }
+  );
 
   // Metadata rows inside right box
   doc.setFont('Roboto', 'bold');

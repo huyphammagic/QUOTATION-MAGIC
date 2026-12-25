@@ -96,6 +96,12 @@ export const RecordShipmentEventModal: React.FC<RecordShipmentEventModalProps> =
       return;
     }
 
+    const parsedEventTime = new Date(eventTime);
+    if (Number.isNaN(parsedEventTime.getTime())) {
+      setErrorMessage(isVi ? 'Thời gian sự kiện không hợp lệ' : 'Invalid event date/time');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       setErrorMessage(null);
@@ -106,7 +112,7 @@ export const RecordShipmentEventModal: React.FC<RecordShipmentEventModalProps> =
         shipmentNumber: shipment.shipmentNumber,
         eventType,
         eventSource,
-        eventTime: new Date(eventTime).toISOString(),
+        eventTime: parsedEventTime.toISOString(),
         location: location.trim(),
         referenceType,
         referenceId: referenceId.trim() || undefined,

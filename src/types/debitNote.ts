@@ -11,6 +11,11 @@ export type DebitNoteStatus =
 
 export type DebitNoteCurrency = 'VND' | 'USD' | 'DUAL';
 
+export type DebitNoteType =
+  | 'STANDARD'           // Debit Note chính theo báo giá gốc
+  | 'SUPPLEMENTARY'      // Debit Note bổ sung cho phí còn sót / chênh lệch / phát sinh
+  | 'DISBURSEMENT_ONLY'; // Debit Note riêng cho các phí chi ngoài / chi hộ thực tế
+
 export interface DebitNoteItem {
   id: string;
   code: string;                  // e.g. OF, THC, DOC, CC, CFS, TRUCK, DEM, DET, STORAGE, SEAL, LSS...
@@ -29,6 +34,8 @@ export interface DebitNoteItem {
   amountVndConverted?: number;   // Quy đổi VND tương đương
   notes?: string;
   isCustomCharge?: boolean;      // Phí phát sinh thực tế thêm ngoài báo giá gốc
+  chargeKind?: 'QUOTE_BASE' | 'DISBURSEMENT' | 'INCIDENTAL'; // Phân loại nguồn phí rõ ràng
+  sourceQuoteItemId?: string;    // Liên kết 1-1 với dòng phí gốc trong báo giá (chống thu trùng)
   disbursementId?: string;       // Liên kết 1-1 với khoản chi hộ trên Lô hàng (tránh đẩy trùng)
   receiptRef?: string;           // Số biên lai / chứng từ chi hộ gốc
 }
@@ -67,6 +74,10 @@ export interface DebitNoteRecord {
   quotationNumber: string;       // Mã báo giá gốc (e.g. LOG-2026-0701)
   shipmentId?: string;           // ID lô hàng liên kết (nếu tạo/đẩy từ Shipment)
   shipmentNumber?: string;       // Mã lô hàng liên kết (e.g. SHP-2026-000012)
+  debitNoteType?: DebitNoteType; // Loại D/N: Chính / Bổ sung / Riêng chi ngoài & phát sinh
+  parentDebitNoteId?: string;    // ID của Debit Note gốc (nếu là D/N bổ sung)
+  parentDebitNoteNumber?: string;// Số Debit Note gốc để đối chiếu minh bạch với khách hàng
+  supplementaryReason?: string;  // Lý do phát sinh / ghi chú bổ sung cho khách hàng
   version: number;               // Lần phát hành (1, 2, 3...)
   issueDate: string;             // Ngày phát hành (YYYY-MM-DD)
   dueDate: string;               // Hạn thanh toán (YYYY-MM-DD)
